@@ -43,9 +43,10 @@ import { FocusWatcher } from './focusWatcher';
 import { registerMemoryTreeView } from './views/memoryTreeView';
 import { PinDecorator } from './decorators/PinDecorator';
 import { ContextPanelProvider, ContextPanelData } from './views/ContextPanel';
+import { InspectorPanel } from './views/InspectorPanel';
 import { PairingManager } from './security/PairingManager';
 
-let ipcClient: IPCClient | null = null;
+export let ipcClient: IPCClient | null = null;
 let statusBar: StatusBarManager | null = null;
 let fileWatcher: FileWatcher | null = null;
 let terminalWatcher: TerminalWatcher | null = null;
@@ -433,6 +434,12 @@ function registerCommands(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         vscode.commands.registerCommand('vidurai.generateAIContext', async () => {
             await generateReport('ai');
+        })
+    );
+        
+    context.subscriptions.push(
+        vscode.commands.registerCommand('vidurai.openInspector', async () => {
+            await InspectorPanel.createOrShow(context.extensionUri);
         })
     );
 }

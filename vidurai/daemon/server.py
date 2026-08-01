@@ -56,6 +56,8 @@ from .archiver.archiver import get_archiver, ArchiverOptions
 
 # v2.2: Database and Pinning
 from vidurai.storage.database import MemoryDatabase
+from vidurai.daemon.mcp.permissions import PermissionManager, ClientAuthenticator
+from vidurai.daemon.inspector.service import InspectorService
 from vidurai.core.retention_policy import create_retention_policy, RetentionContext, RetentionAction
 from vidurai.core.memory_pinning import MemoryPinManager
 
@@ -162,6 +164,7 @@ ipc_server: Optional[IPCServer] = None
 # v2.2: Archiver, Database, Retention, and Pinning instances
 archiver = None
 memory_db: Optional[MemoryDatabase] = None
+inspector_service: Optional[InspectorService] = None
 pin_manager: Optional[MemoryPinManager] = None
 retention_task: Optional[asyncio.Task] = None
 
@@ -551,6 +554,7 @@ async def handle_ipc_message(client, message: IPCMessage) -> IPCResponse:
                             error="No active project context. Open a folder in VS Code first."
                         )
 
+
                     # v2.6 Glass Box: Controller wraps Oracle with standardized error handling
                     ctx_response = controller.get_context(
                         audience=audience,
@@ -596,6 +600,88 @@ async def handle_ipc_message(client, message: IPCMessage) -> IPCResponse:
                         ok=False,
                         error=f"SearchController error: {str(e)}"
                     )
+
+            elif method == 'inspector_query_memories':
+                if not inspector_service:
+                    return IPCResponse(type='response', id=message.id, ok=False, error="InspectorService not initialized")
+                project = params.get('project_path')
+                offset = params.get('offset', 0)
+                limit = params.get('limit', 50)
+                filters = params.get('filters', {})
+                result = inspector_service.get_memories(project, offset, limit, filters)
+                return IPCResponse(type='response', id=message.id, ok=True, data=result)
+
+            elif method == 'inspector_query_capsules':
+                if not inspector_service:
+                    return IPCResponse(type='response', id=message.id, ok=False, error="InspectorService not initialized")
+                project = params.get('project_path')
+                result = inspector_service.get_capsules(project)
+                return IPCResponse(type='response', id=message.id, ok=True, data={"items": result})
+
+            elif method == 'inspector_query_clients':
+                if not inspector_service:
+                    return IPCResponse(type='response', id=message.id, ok=False, error="InspectorService not initialized")
+                result = inspector_service.list_clients()
+                return IPCResponse(type='response', id=message.id, ok=True, data={"items": result})
+
+            elif method == 'inspector_update_memory':
+                if not inspector_service:
+                    return IPCResponse(type='response', id=message.id, ok=False, error="InspectorService not initialized")
+                try:
+                    success = inspector_service.update_memory_status(
+                        memory_id=params['memory_id'],
+                        new_status=params['status'],
+                        reason=params.get('reason', ''),
+                        client_id=client.id,
+                        project_uuid=params.get('project_uuid', 'unknown')
+                    )
+                    return IPCResponse(type='response', id=message.id, ok=success, data={"success": success})
+                except Exception as e:
+                    return IPCResponse(type='response', id=message.id, ok=False, error=str(e))
+
+            elif method == 'inspector_add_annotation':
+                if not inspector_service:
+                    return IPCResponse(type='response', id=message.id, ok=False, error="InspectorService not initialized")
+                try:
+                    success = inspector_service.add_annotation(
+                        memory_id=params['memory_id'],
+                        text=params['text'],
+                        client_id=client.id,
+                        project_uuid=params.get('project_uuid', 'unknown')
+                    )
+                    return IPCResponse(type='response', id=message.id, ok=success, data={"success": success})
+                except Exception as e:
+                    return IPCResponse(type='response', id=message.id, ok=False, error=str(e))
+
+            elif method == 'inspector_supersede_memory':
+                if not inspector_service:
+                    return IPCResponse(type='response', id=message.id, ok=False, error="InspectorService not initialized")
+                try:
+                    success = inspector_service.supersede_memory(
+                        memory_id=params['memory_id'],
+                        new_gist=params['new_gist'],
+                        new_category=params.get('new_category', 'interpretation'),
+                        client_id=client.id,
+                        project_path=params.get('project_path', ''),
+                        project_uuid=params.get('project_uuid', 'unknown')
+                    )
+                    return IPCResponse(type='response', id=message.id, ok=success, data={"success": success})
+                except Exception as e:
+                    return IPCResponse(type='response', id=message.id, ok=False, error=str(e))
+
+            elif method == 'inspector_manage_client':
+                if not inspector_service:
+                    return IPCResponse(type='response', id=message.id, ok=False, error="InspectorService not initialized")
+                try:
+                    target_client_id = params['client_id']
+                    action = params['action']
+                    if action == 'revoke':
+                        success = inspector_service.revoke_client(target_client_id, client.id)
+                        return IPCResponse(type='response', id=message.id, ok=success, data={"success": success})
+                    else:
+                        return IPCResponse(type='response', id=message.id, ok=False, error="Unknown action")
+                except Exception as e:
+                    return IPCResponse(type='response', id=message.id, ok=False, error=str(e))
 
             elif method == 'get_file_state':
                 # Query state for a specific file
@@ -1320,6 +1406,12 @@ async def _background_initialization():
     try:
         memory_db = MemoryDatabase()
         logger.info("   ✓ MemoryDatabase initialized")
+        
+        # Initialize Inspector Service
+        auth = ClientAuthenticator()
+        perms = PermissionManager()
+        inspector_service = InspectorService(memory_db, auth, perms)
+        logger.info("   ✓ InspectorService initialized")
         
         # WP-02: Startup recovery
         logger.info("   ⚙ Running WP-02 startup recovery...")

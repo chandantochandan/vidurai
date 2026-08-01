@@ -1,0 +1,198 @@
+import json
+import logging
+from typing import Dict, Any, List, Optional
+import time
+from vidurai.storage.database import MemoryDatabase
+from vidurai.daemon.mcp.permissions import PermissionManager, ClientAuthenticator
+
+logger = logging.getLogger("vidurai.inspector.service")
+
+class InspectorService:
+    def __init__(self, db: MemoryDatabase, auth: ClientAuthenticator, perms: PermissionManager):
+        self.db = db
+        self.auth = auth
+        self.perms = perms
+
+    def log_audit(self, action: str, target_id: str, project_uuid: str, client_id: str, outcome: str, reason: str = ""):
+        """Log an administrative action to the database."""
+        query = """
+            INSERT INTO inspector_audit_events (action, target_id, project_uuid, client_id, outcome, reason)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """
+        self.db._enqueue(query, (action, target_id, project_uuid, client_id, outcome, reason))
+
+    def get_memories(self, project_path: str, offset: int = 0, limit: int = 50, filters: Dict[str, Any] = None) -> Dict[str, Any]:
+        """Fetch paginated memories with optional filters."""
+        if not filters:
+            filters = {}
+
+        conn = self.db.get_connection_for_reading()
+        try:
+            # Resolve project ID
+            cursor = conn.execute("SELECT id FROM projects WHERE path = ?", (project_path,))
+            row = cursor.fetchone()
+            if not row:
+                return {"items": [], "total": 0}
+            project_id = row['id']
+
+            query = "SELECT m.*, (SELECT COUNT(*) FROM human_annotations a WHERE a.memory_id = m.id) as annotation_count FROM memories m WHERE m.project_id = ?"
+            params = [project_id]
+
+            if filters.get("category"):
+                query += " AND m.category = ?"
+                params.append(filters["category"])
+            if filters.get("confirmation_status"):
+                query += " AND m.confirmation_status = ?"
+                params.append(filters["confirmation_status"])
+
+            # Free-text search
+            if filters.get("q"):
+                # Use FTS
+                query = """
+                    SELECT m.*, (SELECT COUNT(*) FROM human_annotations a WHERE a.memory_id = m.id) as annotation_count 
+                    FROM memories m 
+                    JOIN memories_fts f ON m.id = f.memory_id 
+                    WHERE m.project_id = ? AND memories_fts MATCH ?
+                """
+                params = [project_id, filters["q"]]
+                if filters.get("category"):
+                    query += " AND m.category = ?"
+                    params.append(filters["category"])
+                if filters.get("confirmation_status"):
+                    query += " AND m.confirmation_status = ?"
+                    params.append(filters["confirmation_status"])
+            
+            # Count total
+            count_query = query.replace("SELECT m.*, (SELECT COUNT(*) FROM human_annotations a WHERE a.memory_id = m.id) as annotation_count", "SELECT COUNT(*)")
+            count_cursor = conn.execute(count_query, params)
+            total = count_cursor.fetchone()[0]
+
+            query += " ORDER BY m.created_at DESC LIMIT ? OFFSET ?"
+            params.extend([limit, offset])
+
+            cursor = conn.execute(query, params)
+            items = [dict(row) for row in cursor.fetchall()]
+
+            # Also fetch annotations if requested, or just include counts
+            return {"items": items, "total": total}
+        finally:
+            conn.close()
+
+    def update_memory_status(self, memory_id: int, new_status: str, reason: str, client_id: str, project_uuid: str) -> bool:
+        """Update a memory's confirmation status and record state history."""
+        conn = self.db.get_connection_for_reading()
+        try:
+            cursor = conn.execute("SELECT category, confirmation_status FROM memories WHERE id = ?", (memory_id,))
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError("Memory not found.")
+            if row['category'] == 'evidence':
+                raise ValueError("Cannot edit evidence.")
+            previous_state = row['confirmation_status']
+        finally:
+            conn.close()
+
+        queries = [
+            ("UPDATE memories SET confirmation_status = ? WHERE id = ?", (new_status, memory_id)),
+            ("INSERT INTO memory_state_history (memory_id, action, client_id, reason, previous_state, new_state) VALUES (?, ?, ?, ?, ?, ?)",
+             (memory_id, "update_status", client_id, reason, previous_state, new_status))
+        ]
+        future = self.db._enqueue_transaction(queries)
+        success = future.result()
+        if success:
+            self.log_audit("update_memory_status", str(memory_id), project_uuid, client_id, "success", f"Changed from {previous_state} to {new_status}")
+        else:
+            self.log_audit("update_memory_status", str(memory_id), project_uuid, client_id, "failed", "Transaction failed")
+        return success
+
+    def add_annotation(self, memory_id: int, text: str, client_id: str, project_uuid: str) -> bool:
+        """Add a human annotation to a memory."""
+        queries = [
+            ("INSERT INTO human_annotations (memory_id, client_id, annotation_text) VALUES (?, ?, ?)", (memory_id, client_id, text))
+        ]
+        future = self.db._enqueue_transaction(queries)
+        success = future.result()
+        if success:
+            self.log_audit("add_annotation", str(memory_id), project_uuid, client_id, "success", "")
+        return success
+
+    def supersede_memory(self, memory_id: int, new_gist: str, new_category: str, client_id: str, project_path: str, project_uuid: str) -> bool:
+        """Supersede a memory with a new interpretation."""
+        conn = self.db.get_connection_for_reading()
+        try:
+            cursor = conn.execute("SELECT project_id, verbatim, event_type, file_path, line_number, tags, category FROM memories WHERE id = ?", (memory_id,))
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError("Memory not found.")
+            if row['category'] == 'evidence':
+                raise ValueError("Cannot supersede evidence.")
+        finally:
+            conn.close()
+
+        # 1. Insert new memory
+        new_memory_id = self.db.store_memory(
+            project_path=project_path,
+            gist=new_gist,
+            salience="HIGH",
+            event_type=row['event_type'],
+            file_path=row['file_path'],
+            line_number=row['line_number'],
+            verbatim=row['verbatim'],
+            tags=json.loads(row['tags']) if row['tags'] else None
+        )
+        
+        # 2. Update category of the new memory (store_memory uses default 'evidence')
+        # 3. Mark old memory as superseded
+        queries = [
+            ("UPDATE memories SET category = ?, confirmation_status = 'confirmed' WHERE id = ?", (new_category, new_memory_id)),
+            ("UPDATE memories SET confirmation_status = 'superseded', superseded_by = ? WHERE id = ?", (new_memory_id, memory_id)),
+            ("INSERT INTO memory_state_history (memory_id, action, client_id, reason, previous_state, new_state) VALUES (?, ?, ?, ?, ?, ?)",
+             (memory_id, "supersede", client_id, f"Superseded by {new_memory_id}", "confirmed", "superseded"))
+        ]
+        future = self.db._enqueue_transaction(queries)
+        success = future.result()
+        if success:
+            self.log_audit("supersede_memory", str(memory_id), project_uuid, client_id, "success", f"Superseded by {new_memory_id}")
+        return success
+
+    def get_capsules(self, project_path: str) -> List[Dict[str, Any]]:
+        conn = self.db.get_connection_for_reading()
+        try:
+            cursor = conn.execute("SELECT id FROM projects WHERE path = ?", (project_path,))
+            row = cursor.fetchone()
+            if not row:
+                return []
+            project_id = row['id']
+            # Actually capsules are keyed by project_uuid. We need to get project_uuid.
+            cursor = conn.execute("SELECT project_uuid FROM projects WHERE id = ?", (project_id,))
+            uuid_row = cursor.fetchone()
+            if not uuid_row or not uuid_row['project_uuid']:
+                return []
+            
+            p_uuid = uuid_row['project_uuid']
+            cursor = conn.execute("SELECT * FROM context_capsules WHERE project_uuid = ? ORDER BY created_at DESC LIMIT 100", (p_uuid,))
+            return [dict(r) for r in cursor.fetchall()]
+        finally:
+            conn.close()
+
+    def list_clients(self) -> List[Dict[str, Any]]:
+        """Return list of clients and their permissions."""
+        clients = self.auth.list_clients()
+        permissions = self.perms.list_clients()
+        
+        result = []
+        for client in clients:
+            result.append({
+                "client_id": client,
+                "permissions": permissions.get(client, []),
+                "active": True
+            })
+        return result
+
+    def revoke_client(self, client_id: str, admin_client_id: str) -> bool:
+        """Revoke a client's credential entirely."""
+        if self.auth.revoke(client_id):
+            self.perms.revoke(client_id)
+            self.log_audit("revoke_client", client_id, "global", admin_client_id, "success", "Credential revoked")
+            return True
+        return False

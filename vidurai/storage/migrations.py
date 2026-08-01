@@ -4,7 +4,7 @@ from typing import Callable, List, Tuple
 
 logger = logging.getLogger("vidurai.storage.migrations")
 
-TARGET_SCHEMA_VERSION = 7
+TARGET_SCHEMA_VERSION = 8
 
 class MigrationError(Exception):
     pass
@@ -149,6 +149,66 @@ def _migration_v7(conn: sqlite3.Connection):
         )
     """)
 
+def _migration_v8(conn: sqlite3.Connection):
+    # v8: WP-08 Memory Inspector and Client Administration
+    
+    # 1. Add missing columns to memories
+    cols_to_add = [
+        ('memories', 'category', "TEXT DEFAULT 'evidence'"),
+        ('memories', 'confirmation_status', "TEXT DEFAULT 'unconfirmed'"),
+        ('memories', 'superseded_by', 'INTEGER')
+    ]
+    for table, col, defn in cols_to_add:
+        try:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {defn}")
+        except sqlite3.OperationalError as e:
+            if "duplicate column name" not in str(e).lower():
+                raise
+
+    # 2. Add history table for memory state transitions
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS memory_state_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            memory_id INTEGER NOT NULL,
+            action TEXT NOT NULL,
+            client_id TEXT NOT NULL,
+            reason TEXT,
+            previous_state TEXT,
+            new_state TEXT,
+            timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(memory_id) REFERENCES memories(id) ON DELETE CASCADE
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_memory_state_history_memory ON memory_state_history(memory_id)")
+
+    # 3. Add table for human annotations
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS human_annotations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            memory_id INTEGER NOT NULL,
+            client_id TEXT NOT NULL,
+            annotation_text TEXT NOT NULL,
+            timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(memory_id) REFERENCES memories(id) ON DELETE CASCADE
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_human_annotations_memory ON human_annotations(memory_id)")
+
+    # 4. Add audit events for administrative actions (e.g. client permissions)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS inspector_audit_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            action TEXT NOT NULL,
+            target_id TEXT,
+            project_uuid TEXT,
+            client_id TEXT NOT NULL,
+            outcome TEXT NOT NULL,
+            reason TEXT,
+            timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_inspector_audit_events_project ON inspector_audit_events(project_uuid)")
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     None, # v0 -> v1 is base schema
     _migration_v2, # v1 -> v2
@@ -157,6 +217,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_v5, # v4 -> v5
     _migration_v6, # v5 -> v6
     _migration_v7, # v6 -> v7
+    _migration_v8, # v7 -> v8
 ]
 
 def get_current_version(conn: sqlite3.Connection) -> int:

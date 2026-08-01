@@ -62,6 +62,9 @@ class ClientAuthenticator:
             self._save()
             return True
         return False
+        
+    def list_clients(self) -> List[str]:
+        return list(self._creds.keys())
 
 class PermissionManager:
     """Manages MCP client permissions and auditing"""
@@ -119,6 +122,10 @@ class PermissionManager:
         if Permission.ADMIN.value in self._grants[client_id]:
             return True
         return permission.value in self._grants[client_id]
+
+    def list_clients(self) -> Dict[str, List[str]]:
+        """Return all granted permissions by client id"""
+        return self._grants.copy()
 
     def audit(self, client_id: str, operation: str, project_scope: str, permission: str, outcome: str, reason: str = ""):
         """Record an audit trail."""
