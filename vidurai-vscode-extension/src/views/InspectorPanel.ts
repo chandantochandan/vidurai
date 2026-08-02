@@ -6,8 +6,11 @@ export class InspectorPanel {
     private readonly _panel: vscode.WebviewPanel;
     private _disposables: vscode.Disposable[] = [];
 
-    private constructor(panel: vscode.WebviewPanel, extensionUri: vscode.Uri) {
+    private readonly _projectPath: string;
+
+    private constructor(panel: vscode.WebviewPanel, extensionUri: vscode.Uri, projectPath: string) {
         this._panel = panel;
+        this._projectPath = projectPath;
 
         // Set the webview's initial html content
         this._update();
@@ -59,11 +62,8 @@ export class InspectorPanel {
             return { error: 'Daemon not connected' };
         }
         
-        // Add project path implicitly if needed
-        const workspaceFolders = vscode.workspace.workspaceFolders;
-        if (workspaceFolders && workspaceFolders.length > 0) {
-            params.project_path = workspaceFolders[0].uri.fsPath;
-        }
+        // Add explicitly selected project path
+        params.project_path = this._projectPath;
 
         try {
             const response = await ipcClient.send<{ method: string, params: any }, any>('request', {
@@ -80,6 +80,23 @@ export class InspectorPanel {
     }
 
     public static async createOrShow(extensionUri: vscode.Uri) {
+        let projectPath = '';
+        const workspaceFolders = vscode.workspace.workspaceFolders;
+        if (!workspaceFolders || workspaceFolders.length === 0) {
+            vscode.window.showErrorMessage('No active project found.');
+            return;
+        } else if (workspaceFolders.length === 1) {
+            projectPath = workspaceFolders[0].uri.fsPath;
+        } else {
+            const selected = await vscode.window.showQuickPick(workspaceFolders.map(f => f.uri.fsPath), {
+                placeHolder: 'Select project for Memory Inspector'
+            });
+            if (!selected) {
+                return;
+            }
+            projectPath = selected;
+        }
+
         const column = vscode.window.activeTextEditor
             ? vscode.window.activeTextEditor.viewColumn
             : undefined;
@@ -99,7 +116,7 @@ export class InspectorPanel {
             }
         );
 
-        InspectorPanel.currentPanel = new InspectorPanel(panel, extensionUri);
+        InspectorPanel.currentPanel = new InspectorPanel(panel, extensionUri, projectPath);
     }
 
     public dispose() {
@@ -119,10 +136,12 @@ export class InspectorPanel {
     }
 
     private _getHtmlForWebview(webview: vscode.Webview): string {
+        const nonce = getNonce();
         return `<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Vidurai Memory Inspector</title>
     <style>
@@ -259,9 +278,18 @@ export class InspectorPanel {
         <div id="clientsContainer">Loading...</div>
     </div>
 
-    <script>
+    <script nonce="${nonce}">
         const vscode = acquireVsCodeApi();
         let currentMemories = [];
+
+        function escapeHtml(unsafe) {
+            return (unsafe || '').toString()
+                 .replace(/&/g, "&amp;")
+                 .replace(/</g, "&lt;")
+                 .replace(/>/g, "&gt;")
+                 .replace(/"/g, "&quot;")
+                 .replace(/'/g, "&#039;");
+        }
 
         function switchTab(tabId) {
             document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -307,19 +335,19 @@ export class InspectorPanel {
                 <div class="memory-card">
                     <div class="flex justify-between">
                         <div>
-                            <span class="badge \${m.category}">\${m.category}</span>
-                            <span class="badge \${m.confirmation_status}">\${m.confirmation_status}</span>
-                            <strong>ID: \${m.id}</strong> - \${new Date(m.created_at).toLocaleString()}
+                            <span class="badge \${escapeHtml(m.category)}">\${escapeHtml(m.category)}</span>
+                            <span class="badge \${escapeHtml(m.confirmation_status)}">\${escapeHtml(m.confirmation_status)}</span>
+                            <strong>ID: \${escapeHtml(m.id)}</strong> - \${escapeHtml(new Date(m.created_at).toLocaleString())}
                         </div>
                     </div>
-                    <p><strong>Gist:</strong> \${m.gist}</p>
-                    \${m.verbatim ? \`<pre>\${m.verbatim}</pre>\` : ''}
+                    <p><strong>Gist:</strong> \${escapeHtml(m.gist)}</p>
+                    \${m.verbatim ? \`<pre>\${escapeHtml(m.verbatim)}</pre>\` : ''}
                     <div class="controls">
                         <button onclick="updateStatus(\${m.id}, 'confirmed')" \${m.category==='evidence'?'disabled':''}>Confirm</button>
                         <button class="danger" onclick="updateStatus(\${m.id}, 'rejected')" \${m.category==='evidence'?'disabled':''}>Reject</button>
                         <button class="danger" onclick="updateStatus(\${m.id}, 'contradictory')" \${m.category==='evidence'?'disabled':''}>Mark Contradictory</button>
                         <button onclick="promptSupersede(\${m.id})" \${m.category==='evidence'?'disabled':''}>Supersede...</button>
-                        <button onclick="promptAnnotate(\${m.id})">Add Annotation (\${m.annotation_count || 0})</button>
+                        <button onclick="promptAnnotate(\${m.id})">Add Annotation (\${escapeHtml(m.annotation_count) || 0})</button>
                     </div>
                 </div>
             \`).join('');
@@ -328,7 +356,7 @@ export class InspectorPanel {
         function renderCapsules(data) {
             const container = document.getElementById('capsulesContainer');
             if (data.error) {
-                container.innerHTML = \`<div class="error">\${data.error}</div>\`;
+                container.innerHTML = \`<div class="error">\${escapeHtml(data.error)}</div>\`;
                 return;
             }
             if (!data.items || data.items.length === 0) {
@@ -338,9 +366,9 @@ export class InspectorPanel {
             container.innerHTML = '<table><tr><th>ID</th><th>Created</th><th>Token Size</th></tr>' + 
                 data.items.map(c => \`
                 <tr>
-                    <td>\${c.capsule_id}</td>
-                    <td>\${new Date(c.created_at).toLocaleString()}</td>
-                    <td>\${c.total_tokens}</td>
+                    <td>\${escapeHtml(c.capsule_id)}</td>
+                    <td>\${escapeHtml(new Date(c.created_at).toLocaleString())}</td>
+                    <td>\${escapeHtml(c.total_tokens)}</td>
                 </tr>
             \`).join('') + '</table>';
         }
@@ -348,7 +376,7 @@ export class InspectorPanel {
         function renderClients(data) {
             const container = document.getElementById('clientsContainer');
             if (data.error) {
-                container.innerHTML = \`<div class="error">\${data.error}</div>\`;
+                container.innerHTML = \`<div class="error">\${escapeHtml(data.error)}</div>\`;
                 return;
             }
             if (!data.items || data.items.length === 0) {
@@ -358,10 +386,10 @@ export class InspectorPanel {
             container.innerHTML = '<table><tr><th>Client ID</th><th>Permissions</th><th>Actions</th></tr>' + 
                 data.items.map(c => \`
                 <tr>
-                    <td>\${c.client_id}</td>
-                    <td>\${c.permissions.join(', ')}</td>
+                    <td>\${escapeHtml(c.client_id)}</td>
+                    <td>\${escapeHtml(c.permissions.join(', '))}</td>
                     <td>
-                        <button class="danger" onclick="revokeClient('\${c.client_id}')">Revoke Access</button>
+                        <button class="danger" onclick="revokeClient('\${escapeHtml(c.client_id)}')">Revoke Access</button>
                     </td>
                 </tr>
             \`).join('') + '</table>';
@@ -431,4 +459,13 @@ export class InspectorPanel {
 </body>
 </html>`;
     }
+}
+
+function getNonce() {
+    let text = '';
+    const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    for (let i = 0; i < 32; i++) {
+        text += possible.charAt(Math.floor(Math.random() * possible.length));
+    }
+    return text;
 }

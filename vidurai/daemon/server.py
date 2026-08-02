@@ -669,6 +669,36 @@ async def handle_ipc_message(client, message: IPCMessage) -> IPCResponse:
                 except Exception as e:
                     return IPCResponse(type='response', id=message.id, ok=False, error=str(e))
 
+            elif method == 'inspector_mark_contradictory':
+                if not inspector_service:
+                    return IPCResponse(type='response', id=message.id, ok=False, error="InspectorService not initialized")
+                try:
+                    success = inspector_service.mark_contradictory(
+                        memory_id_1=params['memory_id_1'],
+                        memory_id_2=params['memory_id_2'],
+                        reason=params['reason'],
+                        client_id=client.id,
+                        project_uuid=params.get('project_uuid', 'unknown')
+                    )
+                    return IPCResponse(type='response', id=message.id, ok=success, data={"success": success})
+                except Exception as e:
+                    return IPCResponse(type='response', id=message.id, ok=False, error=str(e))
+
+            elif method == 'inspector_resolve_contradiction':
+                if not inspector_service:
+                    return IPCResponse(type='response', id=message.id, ok=False, error="InspectorService not initialized")
+                try:
+                    success = inspector_service.resolve_contradiction(
+                        contradiction_id=params['contradiction_id'],
+                        accepted_memory_id=params['accepted_memory_id'],
+                        reason=params.get('reason', ''),
+                        client_id=client.id,
+                        project_uuid=params.get('project_uuid', 'unknown')
+                    )
+                    return IPCResponse(type='response', id=message.id, ok=success, data={"success": success})
+                except Exception as e:
+                    return IPCResponse(type='response', id=message.id, ok=False, error=str(e))
+
             elif method == 'inspector_manage_client':
                 if not inspector_service:
                     return IPCResponse(type='response', id=message.id, ok=False, error="InspectorService not initialized")

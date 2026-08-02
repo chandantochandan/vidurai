@@ -2,7 +2,7 @@ import json
 import logging
 from typing import Dict, Any, List, Optional
 import time
-from vidurai.storage.database import MemoryDatabase
+from vidurai.storage.database import MemoryDatabase, SalienceLevel
 from vidurai.daemon.mcp.permissions import PermissionManager, ClientAuthenticator
 
 logger = logging.getLogger("vidurai.inspector.service")
@@ -116,6 +116,52 @@ class InspectorService:
             self.log_audit("add_annotation", str(memory_id), project_uuid, client_id, "success", "")
         return success
 
+    def mark_contradictory(self, memory_id_1: int, memory_id_2: int, reason: str, client_id: str, project_uuid: str) -> bool:
+        """Explicitly link two memories as contradictory."""
+        queries = [
+            ("INSERT INTO memory_contradictions (memory_id_1, memory_id_2, client_id, reason, status) VALUES (?, ?, ?, ?, 'unresolved')",
+             (memory_id_1, memory_id_2, client_id, reason)),
+            ("UPDATE memories SET confirmation_status = 'contradictory' WHERE id IN (?, ?)", (memory_id_1, memory_id_2)),
+            ("INSERT INTO memory_state_history (memory_id, action, client_id, reason, previous_state, new_state) VALUES (?, ?, ?, ?, ?, ?)",
+             (memory_id_1, "mark_contradictory", client_id, f"Conflicts with {memory_id_2}: {reason}", "unknown", "contradictory")),
+            ("INSERT INTO memory_state_history (memory_id, action, client_id, reason, previous_state, new_state) VALUES (?, ?, ?, ?, ?, ?)",
+             (memory_id_2, "mark_contradictory", client_id, f"Conflicts with {memory_id_1}: {reason}", "unknown", "contradictory"))
+        ]
+        future = self.db._enqueue_transaction(queries)
+        success = future.result()
+        if success:
+            self.log_audit("mark_contradictory", f"{memory_id_1},{memory_id_2}", project_uuid, client_id, "success", reason)
+        return success
+
+    def resolve_contradiction(self, contradiction_id: int, accepted_memory_id: int, reason: str, client_id: str, project_uuid: str) -> bool:
+        """Resolve a contradiction by choosing one memory."""
+        conn = self.db.get_connection_for_reading()
+        try:
+            cursor = conn.execute("SELECT memory_id_1, memory_id_2 FROM memory_contradictions WHERE id = ?", (contradiction_id,))
+            row = cursor.fetchone()
+            if not row:
+                raise ValueError("Contradiction not found.")
+            if accepted_memory_id not in (row['memory_id_1'], row['memory_id_2']):
+                raise ValueError("Accepted memory must be one of the contradictory records.")
+            rejected_memory_id = row['memory_id_2'] if accepted_memory_id == row['memory_id_1'] else row['memory_id_1']
+        finally:
+            conn.close()
+
+        queries = [
+            ("UPDATE memory_contradictions SET status = 'resolved', accepted_memory_id = ? WHERE id = ?", (accepted_memory_id, contradiction_id)),
+            ("UPDATE memories SET confirmation_status = 'confirmed' WHERE id = ?", (accepted_memory_id,)),
+            ("UPDATE memories SET confirmation_status = 'rejected' WHERE id = ?", (rejected_memory_id,)),
+            ("INSERT INTO memory_state_history (memory_id, action, client_id, reason, previous_state, new_state) VALUES (?, ?, ?, ?, ?, ?)",
+             (accepted_memory_id, "resolve_contradiction", client_id, reason, "contradictory", "confirmed")),
+            ("INSERT INTO memory_state_history (memory_id, action, client_id, reason, previous_state, new_state) VALUES (?, ?, ?, ?, ?, ?)",
+             (rejected_memory_id, "resolve_contradiction", client_id, reason, "contradictory", "rejected"))
+        ]
+        future = self.db._enqueue_transaction(queries)
+        success = future.result()
+        if success:
+            self.log_audit("resolve_contradiction", str(contradiction_id), project_uuid, client_id, "success", f"Accepted {accepted_memory_id}")
+        return success
+
     def supersede_memory(self, memory_id: int, new_gist: str, new_category: str, client_id: str, project_path: str, project_uuid: str) -> bool:
         """Supersede a memory with a new interpretation."""
         conn = self.db.get_connection_for_reading()
@@ -132,12 +178,12 @@ class InspectorService:
         # 1. Insert new memory
         new_memory_id = self.db.store_memory(
             project_path=project_path,
+            verbatim=row['verbatim'],
             gist=new_gist,
-            salience="HIGH",
+            salience=SalienceLevel.HIGH,
             event_type=row['event_type'],
             file_path=row['file_path'],
             line_number=row['line_number'],
-            verbatim=row['verbatim'],
             tags=json.loads(row['tags']) if row['tags'] else None
         )
         

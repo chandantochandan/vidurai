@@ -209,6 +209,25 @@ def _migration_v8(conn: sqlite3.Connection):
     """)
     conn.execute("CREATE INDEX IF NOT EXISTS idx_inspector_audit_events_project ON inspector_audit_events(project_uuid)")
 
+    # 5. Add contradictions relationship table
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS memory_contradictions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            memory_id_1 INTEGER NOT NULL,
+            memory_id_2 INTEGER NOT NULL,
+            client_id TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            status TEXT DEFAULT 'unresolved',
+            accepted_memory_id INTEGER,
+            timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(memory_id_1) REFERENCES memories(id) ON DELETE CASCADE,
+            FOREIGN KEY(memory_id_2) REFERENCES memories(id) ON DELETE CASCADE,
+            FOREIGN KEY(accepted_memory_id) REFERENCES memories(id) ON DELETE SET NULL
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_memory_contradictions_1 ON memory_contradictions(memory_id_1)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_memory_contradictions_2 ON memory_contradictions(memory_id_2)")
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     None, # v0 -> v1 is base schema
     _migration_v2, # v1 -> v2
