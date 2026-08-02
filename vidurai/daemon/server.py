@@ -614,9 +614,11 @@ async def handle_ipc_message(client, message: IPCMessage) -> IPCResponse:
             elif method == 'inspector_query_capsules':
                 if not inspector_service:
                     return IPCResponse(type='response', id=message.id, ok=False, error="InspectorService not initialized")
-                project = params.get('project_path')
-                result = inspector_service.get_capsules(project)
-                return IPCResponse(type='response', id=message.id, ok=True, data={"items": result})
+                try:
+                    capsules = inspector_service.get_capsules(params.get('project_path', ''), params.get('branch', 'main'))
+                    return IPCResponse(type='response', id=message.id, ok=True, data={"items": capsules})
+                except Exception as e:
+                    return IPCResponse(type='response', id=message.id, ok=False, error=str(e))
 
             elif method == 'inspector_query_clients':
                 if not inspector_service:

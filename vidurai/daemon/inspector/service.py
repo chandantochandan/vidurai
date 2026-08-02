@@ -201,7 +201,7 @@ class InspectorService:
             self.log_audit("supersede_memory", str(memory_id), project_uuid, client_id, "success", f"Superseded by {new_memory_id}")
         return success
 
-    def get_capsules(self, project_path: str) -> List[Dict[str, Any]]:
+    def get_capsules(self, project_path: str, branch: str) -> List[Dict[str, Any]]:
         conn = self.db.get_connection_for_reading()
         try:
             cursor = conn.execute("SELECT id FROM projects WHERE path = ?", (project_path,))
@@ -216,7 +216,7 @@ class InspectorService:
                 return []
             
             p_uuid = uuid_row['project_uuid']
-            cursor = conn.execute("SELECT * FROM context_capsules WHERE project_uuid = ? ORDER BY created_at DESC LIMIT 100", (p_uuid,))
+            cursor = conn.execute("SELECT * FROM context_capsules WHERE project_uuid = ? AND branch = ? ORDER BY created_at DESC LIMIT 100", (p_uuid, branch))
             return [dict(r) for r in cursor.fetchall()]
         finally:
             conn.close()

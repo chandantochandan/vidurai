@@ -7,10 +7,12 @@ export class InspectorPanel {
     private _disposables: vscode.Disposable[] = [];
 
     private readonly _projectPath: string;
+    private readonly _branch: string;
 
-    private constructor(panel: vscode.WebviewPanel, extensionUri: vscode.Uri, projectPath: string) {
+    private constructor(panel: vscode.WebviewPanel, extensionUri: vscode.Uri, projectPath: string, branch: string) {
         this._panel = panel;
         this._projectPath = projectPath;
+        this._branch = branch;
 
         // Set the webview's initial html content
         this._update();
@@ -21,34 +23,69 @@ export class InspectorPanel {
         // Handle messages from the webview
         this._panel.webview.onDidReceiveMessage(
             async (message) => {
+                if (!message || typeof message.type !== 'string') return;
+                
+                // Validate params size to prevent oversized requests
+                if (message.params && JSON.stringify(message.params).length > 8192) {
+                    this._panel.webview.postMessage({ type: 'error', data: { error: 'Request too large' } });
+                    return;
+                }
+
+                // Ensure params is an object
+                const params = typeof message.params === 'object' && message.params !== null ? message.params : {};
+
                 switch (message.type) {
                     case 'queryMemories':
-                        const mRes = await this._sendIpc('inspector_query_memories', message.params);
+                        // Enforce pagination bounds
+                        params.limit = typeof params.limit === 'number' ? Math.min(Math.max(params.limit, 1), 100) : 50;
+                        params.offset = typeof params.offset === 'number' ? Math.max(params.offset, 0) : 0;
+                        
+                        // Sanitize filters
+                        if (params.filters) {
+                            const validFilters: any = {};
+                            if (typeof params.filters.category === 'string') validFilters.category = params.filters.category;
+                            if (typeof params.filters.confirmation_status === 'string') validFilters.confirmation_status = params.filters.confirmation_status;
+                            if (typeof params.filters.q === 'string') validFilters.q = params.filters.q.slice(0, 100);
+                            params.filters = validFilters;
+                        }
+                        
+                        const mRes = await this._sendIpc('inspector_query_memories', params);
                         this._panel.webview.postMessage({ type: 'memoriesResult', data: mRes });
                         break;
                     case 'queryCapsules':
-                        const cRes = await this._sendIpc('inspector_query_capsules', message.params);
+                        const cRes = await this._sendIpc('inspector_query_capsules', params);
                         this._panel.webview.postMessage({ type: 'capsulesResult', data: cRes });
                         break;
                     case 'queryClients':
-                        const clientsRes = await this._sendIpc('inspector_query_clients', message.params);
+                        const clientsRes = await this._sendIpc('inspector_query_clients', params);
                         this._panel.webview.postMessage({ type: 'clientsResult', data: clientsRes });
                         break;
                     case 'updateMemory':
-                        const uRes = await this._sendIpc('inspector_update_memory', message.params);
+                        if (typeof params.memory_id !== 'number' || typeof params.status !== 'string') return;
+                        const validStatuses = ['confirmed', 'rejected', 'contradictory', 'archive'];
+                        if (!validStatuses.includes(params.status)) return;
+                        if (typeof params.reason !== 'string') params.reason = '';
+                        
+                        const uRes = await this._sendIpc('inspector_update_memory', params);
                         this._panel.webview.postMessage({ type: 'updateResult', data: uRes });
                         break;
                     case 'addAnnotation':
-                        const aRes = await this._sendIpc('inspector_add_annotation', message.params);
+                        if (typeof params.memory_id !== 'number' || typeof params.text !== 'string') return;
+                        const aRes = await this._sendIpc('inspector_add_annotation', params);
                         this._panel.webview.postMessage({ type: 'annotationResult', data: aRes });
                         break;
                     case 'supersedeMemory':
-                        const sRes = await this._sendIpc('inspector_supersede_memory', message.params);
+                        if (typeof params.memory_id !== 'number' || typeof params.new_gist !== 'string') return;
+                        const sRes = await this._sendIpc('inspector_supersede_memory', params);
                         this._panel.webview.postMessage({ type: 'supersedeResult', data: sRes });
                         break;
                     case 'manageClient':
-                        const mcRes = await this._sendIpc('inspector_manage_client', message.params);
+                        if (typeof params.client_id !== 'string' || typeof params.action !== 'string') return;
+                        const mcRes = await this._sendIpc('inspector_manage_client', params);
                         this._panel.webview.postMessage({ type: 'manageClientResult', data: mcRes });
+                        break;
+                    default:
+                        // Unknown message type
                         break;
                 }
             },
@@ -62,8 +99,9 @@ export class InspectorPanel {
             return { error: 'Daemon not connected' };
         }
         
-        // Add explicitly selected project path
+        // Add explicitly selected project and branch
         params.project_path = this._projectPath;
+        params.branch = this._branch;
 
         try {
             const response = await ipcClient.send<{ method: string, params: any }, any>('request', {
@@ -97,6 +135,23 @@ export class InspectorPanel {
             projectPath = selected;
         }
 
+        // Detect branch
+        let branch = 'main';
+        try {
+            const cp = require('child_process');
+            branch = cp.execSync(`git -C "${projectPath}" rev-parse --abbrev-ref HEAD`).toString().trim();
+        } catch (e) {
+            // Fallback or not a git repo
+        }
+        
+        // Optional: you could ask explicitly for branch if needed, but current branch is a safe explicit default for this worktree.
+        const branchSelected = await vscode.window.showInputBox({
+            prompt: 'Confirm branch for Memory Inspector',
+            value: branch
+        });
+        if (!branchSelected) return;
+        branch = branchSelected;
+
         const column = vscode.window.activeTextEditor
             ? vscode.window.activeTextEditor.viewColumn
             : undefined;
@@ -116,7 +171,7 @@ export class InspectorPanel {
             }
         );
 
-        InspectorPanel.currentPanel = new InspectorPanel(panel, extensionUri, projectPath);
+        InspectorPanel.currentPanel = new InspectorPanel(panel, extensionUri, projectPath, branch);
     }
 
     public dispose() {
@@ -141,10 +196,10 @@ export class InspectorPanel {
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Vidurai Memory Inspector</title>
-    <style>
+    <style nonce="${nonce}">
         body {
             font-family: var(--vscode-font-family);
             color: var(--vscode-editor-foreground);
