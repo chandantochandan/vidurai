@@ -1887,5 +1887,57 @@ def reject_capsule_cmd(capsule_id, client_id):
 
 cli.add_command(capsule)
 
+@cli.command("diagnose")
+def diagnose():
+    """Run health diagnostics and system checks."""
+    import platform
+    import sqlite3
+    import psutil
+    from pathlib import Path
+    
+    click.echo("--- Vidurai Diagnostics ---")
+    click.echo(f"OS: {platform.system()} {platform.release()} ({platform.architecture()[0]})")
+    click.echo(f"Python: {platform.python_version()}")
+    click.echo(f"Vidurai Version: {__version__}")
+    
+    # Check daemon
+    is_running = False
+    for p in psutil.process_iter(['name', 'cmdline']):
+        try:
+            if p.info['cmdline'] and 'vidurai' in p.info['cmdline'] and 'daemon' in p.info['cmdline']:
+                is_running = True
+                break
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            pass
+    click.echo(f"Daemon State: {'RUNNING' if is_running else 'STOPPED'}")
+    
+    # Check database
+    db_path = Path(os.environ.get("VIDURAI_DB_PATH", os.path.expanduser("~/.vidurai/vidurai.db")))
+    if db_path.exists():
+        try:
+            conn = sqlite3.connect(db_path)
+            cursor = conn.execute("SELECT value FROM metadata WHERE key='schema_version'")
+            row = cursor.fetchone()
+            db_version = row[0] if row else 'unknown'
+            click.echo(f"Database: Present (v{db_version})")
+            
+            # Check pairings (no secrets)
+            cursor = conn.execute("SELECT client_id, active FROM mcp_clients")
+            clients = cursor.fetchall()
+            if clients:
+                click.echo(f"Paired Clients: {len(clients)}")
+                for cid, active in clients:
+                    click.echo(f"  - {cid} (Active: {bool(active)})")
+            else:
+                click.echo("Paired Clients: 0")
+                
+            conn.close()
+        except Exception as e:
+            click.echo(f"Database: Error ({e})")
+    else:
+        click.echo("Database: Not found")
+        
+    click.echo("--- End Diagnostics ---")
+
 if __name__ == '__main__':
     cli()
