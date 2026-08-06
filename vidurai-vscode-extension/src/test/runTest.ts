@@ -6,7 +6,10 @@ async function main() {
         const extensionDevelopmentPath = path.resolve(__dirname, '../../');
         const extensionTestsPath = path.resolve(__dirname, './suite/index');
 
+        const vscodeExecutablePath = '/Applications/Visual Studio Code.app/Contents/MacOS/Electron';
+        
         await runTests({
+            vscodeExecutablePath,
             extensionDevelopmentPath,
             extensionTestsPath
         });
