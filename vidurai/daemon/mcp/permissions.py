@@ -1,6 +1,8 @@
 import json
 import logging
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from enum import Enum
 from typing import Dict, List, Optional
 import os
@@ -19,7 +21,7 @@ class ClientAuthenticator:
     """Manages MCP client credentials securely"""
     
     def __init__(self, config_dir: Optional[Path] = None):
-        self.config_dir = config_dir or Path(os.path.expanduser("~/.vidurai"))
+        self.config_dir = config_dir or Path(str(VIDURAI_HOME))
         self.credentials_file = self.config_dir / "mcp_credentials.json"
         self._creds: Dict[str, str] = {}
         self._load()
@@ -71,7 +73,7 @@ class PermissionManager:
     
     def __init__(self, config_dir: Optional[Path] = None):
         if not config_dir:
-            self.config_dir = Path(os.path.expanduser("~/.vidurai"))
+            self.config_dir = Path(str(VIDURAI_HOME))
         else:
             self.config_dir = config_dir
             

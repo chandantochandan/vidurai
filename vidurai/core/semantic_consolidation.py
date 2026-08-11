@@ -21,6 +21,8 @@ import json
 from typing import List, Dict, Optional, Tuple, Any
 from datetime import datetime, timedelta
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from dataclasses import dataclass, asdict, field
 from loguru import logger
 
@@ -187,7 +189,7 @@ class SemanticConsolidationJob:
         self.config = config or self._default_config()
 
         # Metrics storage
-        self.metrics_dir = Path.home() / ".vidurai" / "consolidation_metrics"
+        self.metrics_dir = VIDURAI_HOME / "consolidation_metrics"
         self.metrics_dir.mkdir(parents=True, exist_ok=True)
 
         # SF-V2: Initialize intelligent compression components

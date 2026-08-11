@@ -14,6 +14,8 @@ Glass Box Protocol: Empty Archive Rule
 
 import os
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from typing import Optional, List, Dict, Any
 from loguru import logger
 
@@ -22,7 +24,7 @@ from loguru import logger
 # CONSTANTS
 # =============================================================================
 
-ARCHIVE_BASE = Path.home() / '.vidurai' / 'archive'
+ARCHIVE_BASE = VIDURAI_HOME / 'archive'
 
 
 # =============================================================================

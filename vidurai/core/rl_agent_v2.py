@@ -9,6 +9,8 @@ import math
 import random
 import json
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from typing import Dict, List, Optional, Tuple, Any
 from dataclasses import dataclass, asdict
 from datetime import datetime
@@ -181,7 +183,7 @@ class ExperienceBuffer:
     Philosophy: "Memory of memories"
     """
     
-    def __init__(self, max_size: int = 10000, storage_dir: str = "~/.vidurai"):
+    def __init__(self, max_size: int = 10000, storage_dir: str = str(VIDURAI_HOME)):
         self.max_size = max_size
         self.storage_path = Path(storage_dir).expanduser() / "experiences.jsonl"
         self.buffer: List[Experience] = []
@@ -271,7 +273,7 @@ class QLearningPolicy:
         epsilon_decay: float = 0.003,
         alpha: float = 0.1,
         gamma: float = 0.9,
-        storage_dir: str = "~/.vidurai"
+        storage_dir: str = str(VIDURAI_HOME)
     ):
         """
         Initialize Q-learning policy
@@ -495,7 +497,7 @@ class VismritiRLAgent:
     def __init__(
         self,
         reward_profile: RewardProfile = RewardProfile.BALANCED,
-        storage_dir: str = "~/.vidurai"
+        storage_dir: str = str(VIDURAI_HOME)
     ):
         """
         Initialize RL Agent

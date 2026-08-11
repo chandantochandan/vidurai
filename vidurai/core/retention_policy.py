@@ -1,3 +1,4 @@
+from vidurai.config import VIDURAI_HOME
 """
 Retention Policy Layer
 Provides abstraction for memory retention decisions
@@ -314,7 +315,7 @@ class RLPolicy(RetentionPolicy):
     def __init__(
         self,
         reward_profile: str = "BALANCED",
-        storage_dir: str = "~/.vidurai"
+        storage_dir: str = str(VIDURAI_HOME)
     ):
         """
         Initialize RL-based policy
@@ -501,7 +502,7 @@ def create_retention_policy(
     elif policy_type == "rl_based":
         return RLPolicy(
             reward_profile=kwargs.get('reward_profile', 'BALANCED'),
-            storage_dir=kwargs.get('storage_dir', '~/.vidurai')
+            storage_dir=kwargs.get('storage_dir', str(VIDURAI_HOME))
         )
     else:
         raise ValueError(f"Unknown policy type: {policy_type}. Use 'rule_based' or 'rl_based'")

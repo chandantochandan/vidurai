@@ -7,7 +7,7 @@ v2.1: Added Named Pipe IPC transport for VS Code extension
 v2.2: Added Archiver, Retention, Pinning integrations
 v2.2.0-Guardian: Moved to vidurai.daemon package (Phase 7.0)
 
-Path Safety Rule: All data paths use Path.home() / ".vidurai"
+Path Safety Rule: All data paths use VIDURAI_HOME
 Explicit Import Rule: All imports are relative or absolute (no implicit)
 """
 
@@ -15,6 +15,7 @@ import os
 import sys
 import asyncio
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
 import logging
 import logging.handlers
 from typing import Set, Dict, Any, Optional
@@ -85,7 +86,7 @@ from vidurai.core.state import StateLinker
 
 # Phase 7.1: Log Rotation (The Disk Saver)
 # Use RotatingFileHandler to prevent vidurai.log from growing infinitely
-VIDURAI_HOME = Path.home() / ".vidurai"
+
 VIDURAI_HOME.mkdir(parents=True, exist_ok=True)
 LOG_FILE = VIDURAI_HOME / "vidurai.log"
 
@@ -1677,7 +1678,7 @@ async def _maintenance_loop():
     from pathlib import Path
 
     # Track last run (file-based for persistence across restarts)
-    last_run_file = Path.home() / '.vidurai' / 'last_maintenance_run'
+    last_run_file = VIDURAI_HOME / 'last_maintenance_run'
 
     logger.info("[Maintenance] Loop active - checking every 24 hours")
 

@@ -113,6 +113,9 @@ const MAX_BUFFER_SIZE = 10 * 1024 * 1024;
  * Get the default pipe path for the current platform
  */
 function getDefaultPipePath(): string {
+  if (process.env.VIDURAI_PIPE_PATH) {
+    return process.env.VIDURAI_PIPE_PATH;
+  }
   const uid = process.env.USER || process.env.USERNAME || 'default';
 
   if (process.platform === 'win32') {

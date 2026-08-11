@@ -20,6 +20,8 @@ Outcome Values:
 import re
 import sqlite3
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from typing import Optional, Tuple
 from loguru import logger
 
@@ -27,7 +29,7 @@ from loguru import logger
 # CONSTANTS
 # =============================================================================
 
-DB_PATH = Path.home() / '.vidurai' / 'vidurai.db'
+DB_PATH = VIDURAI_HOME / 'vidurai.db'
 
 # Outcome values
 OUTCOME_SUCCESS = 1   # Code exists in file

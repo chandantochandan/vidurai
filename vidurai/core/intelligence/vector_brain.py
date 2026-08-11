@@ -14,6 +14,8 @@ Model: all-MiniLM-L6-v2 (384 dimensions, fast, accurate)
 
 import sqlite3
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from typing import List, Optional, TYPE_CHECKING
 from threading import Lock
 from loguru import logger
@@ -30,7 +32,7 @@ if TYPE_CHECKING:
 MODEL_NAME = "all-MiniLM-L6-v2"
 VECTOR_DIMENSIONS = 384
 BATCH_SIZE = 10
-DB_PATH = Path.home() / '.vidurai' / 'vidurai.db'
+DB_PATH = VIDURAI_HOME / 'vidurai.db'
 
 
 # =============================================================================

@@ -37,6 +37,8 @@ import sys
 import atexit
 import signal
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from typing import Optional, List, Tuple
 from threading import Lock
 from datetime import datetime
@@ -106,7 +108,7 @@ class FlightRecorder:
 
         # Set up buffer path
         if buffer_path is None:
-            vidurai_dir = Path.home() / '.vidurai'
+            vidurai_dir = VIDURAI_HOME
             vidurai_dir.mkdir(parents=True, exist_ok=True)
             self.buffer_path = vidurai_dir / 'flight_recorder.bin'
         else:

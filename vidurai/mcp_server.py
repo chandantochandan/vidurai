@@ -14,6 +14,8 @@ import json
 import logging
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from typing import Dict, Any, List
 import argparse
 import os
@@ -366,7 +368,7 @@ class MCPRequestHandler(BaseHTTPRequestHandler):
         """Get currently active VS Code project path"""
         try:
             # Read from file written by VS Code extension
-            active_file = Path.home() / '.vidurai' / 'active-project.txt'
+            active_file = VIDURAI_HOME / 'active-project.txt'
 
             if active_file.exists():
                 project_path = active_file.read_text().strip()

@@ -28,9 +28,12 @@ import os
 import sys
 import subprocess
 import time
+import logging
 from pathlib import Path
 from datetime import datetime
 from typing import Optional, Tuple
+
+from vidurai.config import VIDURAI_HOME
 
 # Version - hardcoded to avoid vidurai/__init__.py heavy loading
 # This MUST match vidurai/__version__.py
@@ -123,7 +126,6 @@ def cli():
 # ============================================================================
 
 # Constants for daemon management
-VIDURAI_HOME = Path(os.getenv("VIDURAI_HOME", Path.home() / ".vidurai"))
 PID_FILE = VIDURAI_HOME / "daemon.pid"
 LOG_FILE = VIDURAI_HOME / "vidurai.log"
 
@@ -1912,7 +1914,7 @@ def diagnose():
     click.echo(f"Daemon State: {'RUNNING' if is_running else 'STOPPED'}")
     
     # Check database
-    db_path = Path(os.environ.get("VIDURAI_DB_PATH", os.path.expanduser("~/.vidurai/vidurai.db")))
+    db_path = Path(os.environ.get("VIDURAI_DB_PATH", VIDURAI_HOME / "vidurai.db"))
     if db_path.exists():
         try:
             conn = sqlite3.connect(db_path)

@@ -9,13 +9,15 @@ import uuid
 import json
 import logging
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from datetime import datetime, timedelta
 
 logger = logging.getLogger("vidurai.ipc.security")
 
 class SecurityManager:
     def __init__(self):
-        self.vidurai_dir = Path.home() / ".vidurai"
+        self.vidurai_dir = VIDURAI_HOME
         self.vidurai_dir.mkdir(exist_ok=True, mode=0o700)
         
         self.auth_file = self.vidurai_dir / "auth.json"

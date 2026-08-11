@@ -17,15 +17,17 @@ import sqlite3
 import threading
 import queue
 import json
+import uuid
 import shutil
 import pickle
 import logging
 import time
-from datetime import datetime, timedelta
 from pathlib import Path
-from typing import List, Optional, Dict, Any, Tuple, Set
+from datetime import datetime, timedelta, timezone
+from typing import List, Optional, Dict, Any, Tuple, Set, Callable, Union
 from enum import Enum
 
+from vidurai.config import VIDURAI_HOME
 from vidurai.storage.migrations import run_migrations
 
 logger = logging.getLogger("vidurai.storage")
@@ -97,8 +99,7 @@ class MemoryDatabase:
     def __init__(self, db_path: Optional[Path] = None):
         """Initialize the database (or resume from pickle)."""
         if db_path is None:
-            import os
-            vidurai_home = Path(os.getenv("VIDURAI_HOME", Path.home() / ".vidurai"))
+            vidurai_home = VIDURAI_HOME
             db_path = vidurai_home / "memory.db"
         db_path = Path(db_path)
         db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1753,7 +1754,7 @@ class MemoryDatabase:
 
     def _migrate_from_pickle(self):
         """One-time migration from v1.x pickle files"""
-        pickle_dir = Path.home() / ".vidurai" / "sessions"
+        pickle_dir = VIDURAI_HOME / "sessions"
 
         if not pickle_dir.exists():
             logger.debug("No pickle sessions found, skipping migration")

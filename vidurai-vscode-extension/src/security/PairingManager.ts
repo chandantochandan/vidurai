@@ -61,11 +61,18 @@ export class PairingManager {
      * Initiate the interactive pairing flow with the user
      */
     public async initiatePairingFlow(): Promise<boolean> {
-        const code = await vscode.window.showInputBox({
-            prompt: 'Vidurai Daemon is running but unpaired. Enter the 6-character Pairing Code shown in the daemon terminal.',
-            placeHolder: 'e.g. A1B2C3',
-            ignoreFocusOut: true
-        });
+        const envCode = process.env.VIDURAI_PAIRING_CODE;
+        let code: string | undefined;
+        
+        if (envCode) {
+            code = envCode;
+        } else {
+            code = await vscode.window.showInputBox({
+                prompt: 'Vidurai Daemon is running but unpaired. Enter the 6-character Pairing Code shown in the daemon terminal.',
+                placeHolder: 'e.g. A1B2C3',
+                ignoreFocusOut: true
+            });
+        }
 
         if (!code) {
             log('warn', 'User cancelled pairing flow');

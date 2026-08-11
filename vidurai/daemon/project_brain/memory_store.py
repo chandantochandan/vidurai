@@ -7,6 +7,8 @@ Stores project data and errors as JSON files for easy debugging
 import json
 import logging
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from typing import Dict, List, Optional
 from datetime import datetime
 
@@ -18,7 +20,7 @@ class MemoryStore:
 
     def __init__(self, storage_dir: Optional[Path] = None):
         if storage_dir is None:
-            self.storage_dir = Path.home() / ".vidurai" / "project_brain"
+            self.storage_dir = VIDURAI_HOME / "project_brain"
         else:
             self.storage_dir = storage_dir
 

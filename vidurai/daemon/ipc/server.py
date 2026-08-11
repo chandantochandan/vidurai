@@ -24,6 +24,8 @@ import logging
 import getpass
 import tempfile
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from typing import Dict, Any, Optional, Set, Callable, Awaitable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -41,6 +43,9 @@ READ_BUFFER_SIZE = 8192
 
 def get_pipe_path() -> str:
     """Get the platform-appropriate pipe path"""
+    if 'VIDURAI_PIPE_PATH' in os.environ:
+        return os.environ['VIDURAI_PIPE_PATH']
+        
     uid = getpass.getuser()
 
     if sys.platform == 'win32':
@@ -51,7 +56,7 @@ def get_pipe_path() -> str:
 
 def get_buffer_dir() -> Path:
     """Get the buffer directory path (~/.vidurai)"""
-    return Path.home() / '.vidurai'
+    return VIDURAI_HOME
 
 
 def scan_buffer_files() -> list:

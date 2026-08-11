@@ -18,6 +18,8 @@ CRITICAL: Never delete from SQLite before Parquet write is confirmed.
 import os
 import sqlite3
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from datetime import datetime
 from typing import Optional, List, Dict, Any
 from loguru import logger
@@ -27,8 +29,8 @@ from loguru import logger
 # CONSTANTS
 # =============================================================================
 
-DB_PATH = Path.home() / '.vidurai' / 'vidurai.db'
-ARCHIVE_BASE = Path.home() / '.vidurai' / 'archive'
+DB_PATH = VIDURAI_HOME / 'vidurai.db'
+ARCHIVE_BASE = VIDURAI_HOME / 'archive'
 
 
 # =============================================================================

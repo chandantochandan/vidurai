@@ -18,6 +18,8 @@ import math
 import sqlite3
 from datetime import datetime
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from typing import Optional, List, Dict, Any
 from dataclasses import dataclass
 from loguru import logger
@@ -27,7 +29,7 @@ from loguru import logger
 # CONSTANTS
 # =============================================================================
 
-DB_PATH = Path.home() / '.vidurai' / 'vidurai.db'
+DB_PATH = VIDURAI_HOME / 'vidurai.db'
 
 # Utility Score Weights (must sum to 1.0)
 WEIGHT_ACCESS = 0.4      # How often was it accessed?

@@ -137,7 +137,11 @@
       },
       {
         "command": "vidurai.showMemoryDetails",
-        "title": "Show Memory Details"
+        "title": "Vidurai: Show Memory Details"
+      },
+      {
+        "command": "vidurai.pair",
+        "title": "Vidurai: Pair Extension"
       },
       {
         "command": "vidurai.copyMemoryContext",

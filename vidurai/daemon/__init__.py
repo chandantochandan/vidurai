@@ -16,12 +16,14 @@ Components:
 """
 
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 
 # Package version
 __version__ = "2.2.0"
 
 # Data directory (Path Safety Rule: ALWAYS use home directory)
-DATA_DIR = Path.home() / ".vidurai"
+DATA_DIR = VIDURAI_HOME
 SOCKET_PATH = DATA_DIR / "vidurai.sock"  # or /tmp for cross-user access
 
 __all__ = [

@@ -21,6 +21,8 @@ import shutil
 import asyncio
 import logging
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timedelta
 from typing import Dict, Any, Optional, List, Iterator, Callable
@@ -151,7 +153,7 @@ class Archiver:
 
         # Set up storage directories
         if self.options.base_dir is None:
-            self.base_dir = Path.home() / '.vidurai' / 'archive'
+            self.base_dir = VIDURAI_HOME / 'archive'
         else:
             self.base_dir = self.options.base_dir
 

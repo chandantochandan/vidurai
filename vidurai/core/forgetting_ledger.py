@@ -16,6 +16,8 @@ from typing import List, Dict, Any, Optional
 from dataclasses import dataclass, asdict
 from datetime import datetime, timedelta
 from pathlib import Path
+from vidurai.config import VIDURAI_HOME
+
 from loguru import logger
 
 
@@ -93,7 +95,7 @@ class ForgettingLedger:
         if ledger_path:
             self.ledger_path = Path(ledger_path).expanduser()
         else:
-            self.ledger_path = Path.home() / ".vidurai" / "forgetting_ledger.jsonl"
+            self.ledger_path = VIDURAI_HOME / "forgetting_ledger.jsonl"
 
         # Ensure directory exists
         self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
