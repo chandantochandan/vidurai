@@ -67,7 +67,7 @@ export async function activate(context: vscode.ExtensionContext) {
     // Check if first run
     const isFirstRun = !context.globalState.get('vidurai.hasRun');
 
-    if (isFirstRun) {
+    if (isFirstRun && process.env.NODE_ENV !== 'test') {
         await showWelcome(context);
     }
 
@@ -440,6 +440,17 @@ function registerCommands(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         vscode.commands.registerCommand('vidurai.openInspector', async () => {
             await InspectorPanel.createOrShow(context.extensionUri);
+        })
+    );
+
+    // Register pairing command
+    context.subscriptions.push(
+        vscode.commands.registerCommand('vidurai.pair', async () => {
+            if (pairingManager) {
+                await pairingManager.initiatePairingFlow();
+            } else {
+                vscode.window.showErrorMessage('Vidurai pairing manager is not initialized.');
+            }
         })
     );
 }
