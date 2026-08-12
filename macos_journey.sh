@@ -45,6 +45,7 @@ cd /Users/chandan/Developer/vidurai/vidurai-vscode-extension
 export EXTENSION_DIR="$HOME/vsix-extracted/extension"
 export TEST_PROJECT_DIR="$PROJECT_DIR"
 npm run test
+
 # 5. Verify receipt, Project UUID, etc.
 echo "5. Verifying database receipt..."
 vidurai diagnose
@@ -58,24 +59,46 @@ print('Projects:', conn.execute('SELECT * FROM projects').fetchall())
 
 # 6. Register and authorise MCP client
 echo "6. Registering MCP Client..."
-vidurai mcp-grant vscode-client admin
+export MCP_CLIENT_TOKEN=$(vidurai mcp-grant vscode-client admin | grep "Generated new credential" | awk '{print $NF}')
+echo "Granted token: $MCP_CLIENT_TOKEN"
 
-# 7. Request capsule preview (Mocking MCP gateway standard protocol interaction)
+# 7. Request capsule preview (using CLI)
 echo "7. Capsule Preview..."
-# Use the CLI utility directly if available, otherwise just do basic check
-vidurai mcp-revoke test-mcp-client
+vidurai capsule list-pending || true
 
-# 8. Restart Daemon to prove persistence
-echo "8. Restarting Daemon..."
+# Pin a memory (Administration action)
+echo "8. Administration Action..."
+vidurai pin 1 || true
+
+# 9. Revoke client
+echo "9. Revoking MCP client..."
+vidurai mcp-revoke vscode-client
+
+# 10. Restart Daemon to prove persistence
+echo "10. Restarting Daemon..."
 vidurai stop || true
 sleep 1
 vidurai start
 sleep 2
 
 # Verify persistence
-echo "9. Verifying persistence..."
+echo "11. Verifying persistence..."
 vidurai diagnose
+python -c "
+import sqlite3
+import os
+db = os.path.join(os.environ['VIDURAI_HOME'], 'memory.db')
+conn = sqlite3.connect(db)
+print('Projects after restart:', conn.execute('SELECT * FROM projects').fetchall())
+"
+
+# Upgrade installation
+echo "12. Upgrading installation..."
+pip install --upgrade /Users/chandan/Developer/vidurai/dist/vidurai-*.whl
 
 vidurai stop || true
+
+echo "13. Uninstalling Python package..."
+pip uninstall -y vidurai
 
 echo "MAC OS JOURNEY COMPLETE."

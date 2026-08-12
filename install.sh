@@ -19,9 +19,9 @@ if [ "$PY_VER" != "3.12" ]; then
 fi
 echo "✓ Python 3.12 found."
 
-# 2. Initialise local directories
+# 2. Initialise secure local directories
 echo "[2/8] Initialising secure local directories..."
-VIDURAI_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/vidurai"
+VIDURAI_HOME="${VIDURAI_HOME:-$HOME/.vidurai}"
 mkdir -p "$VIDURAI_HOME"
 chmod 700 "$VIDURAI_HOME"
 echo "✓ Initialised $VIDURAI_HOME"

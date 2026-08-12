@@ -4,7 +4,7 @@ This document captures the outstanding limitations, constraints, and operational
 
 ## 1. Platform & OS
 * **Windows Support is Experimental**: Local named-pipe access is currently protected only at the application layer. Hardened OS-level pipe access control (ACLs) is not yet guaranteed, meaning lateral local privilege boundaries are unvalidated on Windows.
-* **Linux Environment**: Relies strictly on standard XDG directories (`~/.local/share/vidurai`). Distributions altering XDG base directory specifications may require manual configuration.
+* **Linux Environment**: The daemon and socket are placed canonically in `~/.vidurai` to ensure strict compatibility with the VS Code extension host. Distribution-specific strict XDG isolation may require manual path injection via `VIDURAI_HOME`.
 
 ## 2. Security Boundaries
 * **Shared-Machine Environments**: The Unix socket and `.vidurai.db` file rely strictly on `chmod 700` user permissions. If another user operates within the same OS profile/user account, data isolation is not provided.

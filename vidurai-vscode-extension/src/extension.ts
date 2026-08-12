@@ -267,7 +267,7 @@ function writeActiveProject() {
     }
 
     try {
-        const viduraiDir = path.join(os.homedir(), '.vidurai');
+        const viduraiDir = process.env.VIDURAI_HOME || path.join(os.homedir(), '.vidurai');
         const activeFile = path.join(viduraiDir, 'active-project.txt');
 
         // Ensure directory exists

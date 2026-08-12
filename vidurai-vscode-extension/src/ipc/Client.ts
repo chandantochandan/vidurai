@@ -130,6 +130,9 @@ function getDefaultPipePath(): string {
  * Get the default buffer directory (~/.vidurai)
  */
 function getDefaultBufferDir(): string {
+  if (process.env.VIDURAI_HOME) {
+    return process.env.VIDURAI_HOME;
+  }
   return path.join(os.homedir(), '.vidurai');
 }
 
