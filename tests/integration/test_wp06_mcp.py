@@ -22,6 +22,8 @@ async def test_mcp_gateway_core_and_auth():
         project_uuid = db.get_or_create_project(tmpdir)
         
         subprocess.run(["git", "init"], cwd=tmpdir, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmpdir, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test User"], cwd=tmpdir, check=True, capture_output=True)
         subprocess.run(["git", "commit", "--allow-empty", "-m", "init"], cwd=tmpdir, check=True, capture_output=True)
         from vidurai.daemon.identity import resolve_project_identity
         resolve_project_identity(tmpdir)
@@ -141,6 +143,8 @@ async def test_real_stdio_transport():
         db.get_or_create_project(tmpdir)
         
         subprocess.run(["git", "init"], cwd=tmpdir, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmpdir, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test User"], cwd=tmpdir, check=True, capture_output=True)
         subprocess.run(["git", "commit", "--allow-empty", "-m", "init"], cwd=tmpdir, check=True, capture_output=True)
         from vidurai.daemon.identity import resolve_project_identity
         resolve_project_identity(tmpdir)
