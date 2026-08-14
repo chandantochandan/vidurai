@@ -23,6 +23,8 @@ async def test_mcp_capsule_sensitive_flow():
 
         # Init git
         subprocess.run(["git", "init"], cwd=tmpdir, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmpdir, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test User"], cwd=tmpdir, check=True, capture_output=True)
         subprocess.run(["git", "commit", "--allow-empty", "-m", "init"], cwd=tmpdir, check=True, capture_output=True)
         
         # Store memories
