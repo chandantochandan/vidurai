@@ -1767,8 +1767,6 @@ def audit(code, file):
         click.echo(f"❌ Error: {e}", err=True)
 
 
-if __name__ == '__main__':
-    cli()
 
 @cli.command("mcp-gateway")
 @click.option("--client-id", required=True, help="Authenticated Client ID")

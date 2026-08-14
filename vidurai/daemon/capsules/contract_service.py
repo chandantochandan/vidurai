@@ -580,12 +580,32 @@ class ContractService:
         recent_delta = []
         if known_baseline_hash:
             delta = self.compute_delta(known_baseline_hash, project_scope, agent_role)
+            recent_delta = delta.get("changes", [])
+            
             if delta.get("status") == "changed":
-                recent_delta = delta.get("changes", [])
                 inclusion_log.append({"section": "recent_delta", "reason": f"Delta from baseline {known_baseline_hash[:12]}"})
             elif delta.get("status") == "unchanged":
-                # Everything is the same - exclude unchanged sections
                 exclusion_log.append({"section": "unchanged_content", "reason": "Baseline unchanged, returning minimal delta"})
+                
+            # Omit unchanged arrays since the client holds the baseline
+            changed_types = [c["type"] for c in recent_delta]
+            
+            if "human_contract_updated" not in changed_types:
+                human_rules = {}
+                exclusion_log.append({"section": "human_operating_rules", "reason": "Unchanged from baseline"})
+            if "project_contract_updated" not in changed_types:
+                frozen_decisions = []
+                project_constraints = {}
+                exclusion_log.append({"section": "project_contract", "reason": "Unchanged from baseline"})
+            if "agent_contract_updated" not in changed_types:
+                capabilities = {}
+                forbidden = []
+                escalation = []
+                exclusion_log.append({"section": "agent_contract", "reason": "Unchanged from baseline"})
+            if "state_snapshot_updated" not in changed_types:
+                accepted_state = []
+                unresolved = []
+                exclusion_log.append({"section": "state_snapshot", "reason": "Unchanged from baseline"})
 
         # 8. Provenance
         provenance = {

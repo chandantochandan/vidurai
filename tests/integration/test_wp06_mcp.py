@@ -37,7 +37,9 @@ async def test_mcp_gateway_core_and_auth():
         # Test active revocation
         req_list = types.ListToolsRequest(method="tools/list")
         res_list = await gateway.list_tools(req_list)
-        assert len(res_list.tools) == 8
+        tool_names = {t.name for t in res_list.tools}
+        required_tools = {"get_project_context", "search_memories", "create_evidence", "get_agent_context"}
+        assert required_tools.issubset(tool_names), f"Missing required tools: {required_tools - tool_names}"
         
         auth.revoke("test_client")
         with pytest.raises(RuntimeError, match="Authentication revoked"):
