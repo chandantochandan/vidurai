@@ -4,7 +4,7 @@ from typing import Callable, List, Tuple
 
 logger = logging.getLogger("vidurai.storage.migrations")
 
-TARGET_SCHEMA_VERSION = 8
+TARGET_SCHEMA_VERSION = 9
 
 class MigrationError(Exception):
     pass
@@ -228,6 +228,75 @@ def _migration_v8(conn: sqlite3.Connection):
     conn.execute("CREATE INDEX IF NOT EXISTS idx_memory_contradictions_1 ON memory_contradictions(memory_id_1)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_memory_contradictions_2 ON memory_contradictions(memory_id_2)")
 
+def _migration_v9(conn: sqlite3.Connection):
+    # v9: AI-00.5 Agent Context Contracts
+
+    # 1. Operating contracts (Human, Project, Agent Capability)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS operating_contracts (
+            contract_id TEXT PRIMARY KEY NOT NULL,
+            contract_type TEXT NOT NULL CHECK (contract_type IN ('human', 'project', 'agent_capability')),
+            name TEXT NOT NULL,
+            scope TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('draft', 'active', 'superseded', 'archived')),
+            current_version INTEGER NOT NULL DEFAULT 1,
+            description TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_operating_contracts_type_scope ON operating_contracts(contract_type, scope, status)")
+
+    # 2. Immutable contract version snapshots
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS contract_versions (
+            version_id TEXT PRIMARY KEY NOT NULL,
+            contract_id TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            previous_version INTEGER,
+            content TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            changed_by TEXT NOT NULL,
+            change_reason TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (contract_id) REFERENCES operating_contracts(contract_id) ON DELETE CASCADE,
+            UNIQUE(contract_id, version)
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_contract_versions_contract ON contract_versions(contract_id, version)")
+
+    # 3. Agent context baselines for delta computation
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS agent_context_baselines (
+            baseline_id TEXT PRIMARY KEY NOT NULL,
+            project_scope TEXT NOT NULL,
+            human_contract_version INTEGER NOT NULL DEFAULT 0,
+            project_contract_version INTEGER NOT NULL DEFAULT 0,
+            agent_contract_version INTEGER NOT NULL DEFAULT 0,
+            state_snapshot_hash TEXT NOT NULL,
+            baseline_hash TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_context_baselines_hash ON agent_context_baselines(baseline_hash)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_context_baselines_scope ON agent_context_baselines(project_scope)")
+
+    # 4. Agent context acknowledgements
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS agent_context_acknowledgements (
+            acknowledgement_id TEXT PRIMARY KEY NOT NULL,
+            agent_id TEXT NOT NULL,
+            client_id TEXT NOT NULL,
+            project_scope TEXT NOT NULL,
+            baseline_hash TEXT NOT NULL,
+            last_context_hash TEXT NOT NULL,
+            acknowledged_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(agent_id, client_id, project_scope)
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_context_acks_lookup ON agent_context_acknowledgements(agent_id, client_id, project_scope)")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     None, # v0 -> v1 is base schema
     _migration_v2, # v1 -> v2
@@ -237,6 +306,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_v6, # v5 -> v6
     _migration_v7, # v6 -> v7
     _migration_v8, # v7 -> v8
+    _migration_v9, # v8 -> v9
 ]
 
 def get_current_version(conn: sqlite3.Connection) -> int:

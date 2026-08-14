@@ -167,6 +167,70 @@ class MCPGateway:
                     },
                     "required": ["capsule_id"]
                 }
+            ),
+            types.Tool(
+                name="get_agent_context",
+                description="Get a composed Agent Context Capsule for a project, role, and task.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_path": {"type": "string", "description": "Absolute path or project scope identifier"},
+                        "agent_role": {"type": "string", "description": "Agent role (e.g., implementation_executor, research_narrative, senior_engineering_reviewer)"},
+                        "task": {"type": "object", "description": "Optional task details with task_id, task_title, objective, etc."},
+                        "known_baseline_hash": {"type": "string", "description": "Optional known baseline hash for delta mode"}
+                    },
+                    "required": ["project_path", "agent_role"]
+                }
+            ),
+            types.Tool(
+                name="get_context_delta",
+                description="Get only the changes since a known baseline.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_path": {"type": "string"},
+                        "agent_role": {"type": "string"},
+                        "known_baseline_hash": {"type": "string"}
+                    },
+                    "required": ["project_path", "agent_role", "known_baseline_hash"]
+                }
+            ),
+            types.Tool(
+                name="acknowledge_context",
+                description="Acknowledge that an agent has consumed a context baseline.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_path": {"type": "string"},
+                        "agent_id": {"type": "string"},
+                        "baseline_hash": {"type": "string"},
+                        "context_hash": {"type": "string"}
+                    },
+                    "required": ["project_path", "agent_id", "baseline_hash", "context_hash"]
+                }
+            ),
+            types.Tool(
+                name="get_project_operating_contract",
+                description="Get the active operating contract for a project.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_path": {"type": "string"}
+                    },
+                    "required": ["project_path"]
+                }
+            ),
+            types.Tool(
+                name="get_agent_capability_contract",
+                description="Get the active capability contract for an agent role.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_path": {"type": "string"},
+                        "agent_role": {"type": "string"}
+                    },
+                    "required": ["project_path", "agent_role"]
+                }
             )
         ]
         return types.ListToolsResult(tools=tools)
@@ -407,6 +471,96 @@ class MCPGateway:
                             return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=f"Error: Permission denied. Capsule contains sensitive category {item.category.value} but sensitive-read permission is missing.")])
                             
                 return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(capsule.to_dict()))])
+
+            elif name == "get_agent_context":
+                from vidurai.daemon.capsules.contract_service import ContractService
+                if not self._verify_permission(Permission.READ_ONLY, project_path, "get_agent_context"):
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
+
+                agent_role = args.get("agent_role")
+                task = args.get("task")
+                known_baseline = args.get("known_baseline_hash")
+                if not agent_role:
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: agent_role is required.")])
+
+                db = self._get_db()
+                service = ContractService(db)
+                capsule = service.compose_agent_context(
+                    project_scope=project_path,
+                    agent_role=agent_role,
+                    task=task,
+                    known_baseline_hash=known_baseline,
+                )
+                return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(capsule.to_dict()))])
+
+            elif name == "get_context_delta":
+                from vidurai.daemon.capsules.contract_service import ContractService
+                if not self._verify_permission(Permission.READ_ONLY, project_path, "get_context_delta"):
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
+
+                agent_role = args.get("agent_role")
+                known_baseline = args.get("known_baseline_hash")
+                if not agent_role or not known_baseline:
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: agent_role and known_baseline_hash are required.")])
+
+                db = self._get_db()
+                service = ContractService(db)
+                delta = service.compute_delta(known_baseline, project_path, agent_role)
+                return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(delta))])
+
+            elif name == "acknowledge_context":
+                from vidurai.daemon.capsules.contract_service import ContractService
+                if not self._verify_permission(Permission.READ_ONLY, project_path, "acknowledge_context"):
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
+
+                agent_id = args.get("agent_id")
+                baseline_hash = args.get("baseline_hash")
+                context_hash = args.get("context_hash")
+                if not agent_id or not baseline_hash or not context_hash:
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: agent_id, baseline_hash, and context_hash are required.")])
+
+                db = self._get_db()
+                service = ContractService(db)
+                ack = service.acknowledge_context(agent_id, self.client_id, project_path, baseline_hash, context_hash)
+                return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(ack.to_dict()))])
+
+            elif name == "get_project_operating_contract":
+                from vidurai.daemon.capsules.contract_service import ContractService
+                from vidurai.daemon.capsules.contracts import ContractType
+                if not self._verify_permission(Permission.READ_ONLY, project_path, "get_project_operating_contract"):
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
+
+                db = self._get_db()
+                service = ContractService(db)
+                contract = service.get_active_contract(ContractType.PROJECT, project_path)
+                if not contract:
+                    return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps({"status": "no_contract"}))])
+                ver = service.get_contract_version(contract.contract_id)
+                result = contract.to_dict()
+                if ver:
+                    result["content"] = ver.content
+                return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(result))])
+
+            elif name == "get_agent_capability_contract":
+                from vidurai.daemon.capsules.contract_service import ContractService
+                from vidurai.daemon.capsules.contracts import ContractType
+                if not self._verify_permission(Permission.READ_ONLY, project_path, "get_agent_capability_contract"):
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
+
+                agent_role = args.get("agent_role")
+                if not agent_role:
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: agent_role is required.")])
+
+                db = self._get_db()
+                service = ContractService(db)
+                contract = service.get_active_contract(ContractType.AGENT_CAPABILITY, agent_role)
+                if not contract:
+                    return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps({"status": "no_contract"}))])
+                ver = service.get_contract_version(contract.contract_id)
+                result = contract.to_dict()
+                if ver:
+                    result["content"] = ver.content
+                return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(result))])
 
             else:
                 return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=f"Error: Unknown tool '{name}'.")])

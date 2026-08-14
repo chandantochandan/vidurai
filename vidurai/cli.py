@@ -1889,6 +1889,143 @@ def reject_capsule_cmd(capsule_id, client_id):
 
 cli.add_command(capsule)
 
+
+@cli.group("agent-context")
+def agent_context_group():
+    """AI-00.5 Agent Context Capsule management and export."""
+    pass
+
+
+@agent_context_group.command("export")
+@click.option("--project", required=True, help="Project path or scope identifier")
+@click.option("--role", required=True, help="Agent role (implementation_executor, research_narrative, senior_engineering_reviewer)")
+@click.option("--task", default=None, help="Task objective description")
+@click.option("--task-id", default=None, help="Task ID")
+@click.option("--known-baseline", default=None, help="Known baseline hash for delta mode")
+@click.option("--format", "output_format", type=click.Choice(["markdown", "json"]), default="markdown", help="Output format")
+@click.option("--output", type=click.Path(), help="Output file (default: stdout)")
+def agent_context_export(project, role, task, task_id, known_baseline, output_format, output):
+    """Export an Agent Context Capsule for use in ChatGPT or other agents."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.daemon.capsules.contract_service import ContractService
+
+    db = MemoryDatabase()
+    service = ContractService(db)
+
+    task_dict = None
+    if task:
+        task_dict = {"task_id": task_id or "manual", "task_title": task, "objective": task}
+
+    capsule = service.compose_agent_context(
+        project_scope=project,
+        agent_role=role,
+        task=task_dict,
+        known_baseline_hash=known_baseline,
+    )
+
+    if output_format == "markdown":
+        result = capsule.to_markdown()
+    else:
+        result = json.dumps(capsule.to_dict(), indent=2)
+
+    if output:
+        with open(output, "w") as f:
+            f.write(result)
+        click.echo(f"✅ Agent context capsule written to {output}")
+        click.echo(f"   Baseline: {capsule.baseline_hash[:12]}")
+        click.echo(f"   Context hash: {capsule.context_hash[:12]}")
+        click.echo(f"   Size: {capsule.total_bytes} bytes, {capsule.total_items} items")
+    else:
+        click.echo(result)
+
+
+@agent_context_group.command("contract")
+@click.argument("action", type=click.Choice(["create", "inspect", "activate", "supersede", "archive", "compare", "list"]))
+@click.option("--contract-id", default=None, help="Contract ID for inspect/activate/supersede/archive")
+@click.option("--type", "contract_type", type=click.Choice(["human", "project", "agent_capability"]), help="Contract type for create")
+@click.option("--name", default=None, help="Contract name for create")
+@click.option("--scope", default=None, help="Contract scope (global, project path, or role name)")
+@click.option("--content-file", type=click.Path(exists=True), help="JSON file with contract content for create/supersede")
+@click.option("--reason", default="Manual update", help="Change reason")
+@click.option("--v1", type=int, default=None, help="First version for compare")
+@click.option("--v2", type=int, default=None, help="Second version for compare")
+def agent_context_contract(action, contract_id, contract_type, name, scope, content_file, reason, v1, v2):
+    """Manage operating contracts (create, inspect, activate, supersede, archive, compare, list)."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.daemon.capsules.contract_service import ContractService
+    from vidurai.daemon.capsules.contracts import ContractType as CT, ContractStatus
+
+    db = MemoryDatabase()
+    service = ContractService(db)
+
+    if action == "list":
+        with db.get_connection_for_reading() as conn:
+            rows = conn.execute("SELECT * FROM operating_contracts ORDER BY contract_type, scope, status").fetchall()
+        if not rows:
+            click.echo("No contracts found.")
+            return
+        for row in rows:
+            click.echo(f"  [{row['status']}] {row['contract_type']}/{row['scope']} — {row['name']} (v{row['current_version']}) id={row['contract_id'][:12]}")
+
+    elif action == "create":
+        if not contract_type or not name or not scope or not content_file:
+            click.echo("Error: --type, --name, --scope, and --content-file are required for create.")
+            return
+        with open(content_file) as f:
+            content = json.load(f)
+        contract = service.create_contract(
+            contract_type=CT(contract_type), name=name, scope=scope,
+            content=content, changed_by="cli", change_reason=reason,
+        )
+        click.echo(f"✅ Created contract: {contract.contract_id[:12]} ({contract.name})")
+
+    elif action == "inspect":
+        if not contract_id:
+            click.echo("Error: --contract-id is required for inspect.")
+            return
+        contract = service.get_contract(contract_id)
+        if not contract:
+            click.echo(f"Contract {contract_id} not found.")
+            return
+        ver = service.get_contract_version(contract_id)
+        click.echo(json.dumps({**contract.to_dict(), "content": ver.content if ver else {}}, indent=2))
+
+    elif action == "activate":
+        if not contract_id:
+            click.echo("Error: --contract-id is required for activate.")
+            return
+        ok = service.activate_contract(contract_id)
+        click.echo(f"{'✅ Activated' if ok else '❌ Cannot activate'}: {contract_id[:12]}")
+
+    elif action == "supersede":
+        if not contract_id or not content_file:
+            click.echo("Error: --contract-id and --content-file are required for supersede.")
+            return
+        with open(content_file) as f:
+            content = json.load(f)
+        ver = service.supersede_contract(contract_id, content, changed_by="cli", change_reason=reason)
+        if ver:
+            click.echo(f"✅ Superseded to version {ver.version}")
+        else:
+            click.echo("❌ Cannot supersede contract.")
+
+    elif action == "archive":
+        if not contract_id:
+            click.echo("Error: --contract-id is required for archive.")
+            return
+        ok = service.archive_contract(contract_id)
+        click.echo(f"{'✅ Archived' if ok else '❌ Cannot archive'}: {contract_id[:12]}")
+
+    elif action == "compare":
+        if not contract_id or v1 is None or v2 is None:
+            click.echo("Error: --contract-id, --v1, and --v2 are required for compare.")
+            return
+        diff = service.compare_versions(contract_id, v1, v2)
+        click.echo(json.dumps(diff, indent=2))
+
+
+cli.add_command(agent_context_group)
+
 @cli.command("diagnose")
 def diagnose():
     """Run health diagnostics and system checks."""
