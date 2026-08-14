@@ -187,29 +187,60 @@ The architecture enforces the following security invariants:
 The system prefers bounded, explicit failure over silent, unpredictable fallback. Deterministic behaviors:
 - **Model unavailable / LM Studio unavailable**: Graceful degradation to standard CRM UI; explicit error to user.
 - **Tool unavailable**: Reject planning step; return bounded error to model or user.
-- **Stale context**: Reject execution if underlying business state mutated during human-approval wait.
-- **Permission denied / Approval expiry**: Hard failure; log to Vidurai audit.
+- **Permission denied**: Hard failure; log to Vidurai audit.
 - **Incompatible Tenant Intelligence Contract**: Abort operation; requires developer remediation.
 - **Malformed model output**: Deterministic runtime rejection (no silent hallucinatory processing).
 - **Context overflow**: Reject request instead of truncating critical safety instructions.
 - **Contradiction**: Flag for human resolution; halt autonomous progress.
 - **Partial workflow failure**: Rollback or pause for human intervention; record failure state in Vidurai.
 
+### Stale Approval Resolution
+Approval is bound to both **time** and **business state**. Do not make approval validity depend only on a timer.
+
+When an AI proposes an action, the system must persist:
+- `proposal_id`
+- `tenant_id`
+- `task_id`
+- `tool`
+- `arguments`
+- `context_hash`
+- `business_object_id`
+- `business_object_version`
+- `approval_policy_version`
+- `created_at`
+- `expires_at`
+
+When the human clicks Approve, Swarajya must revalidate the relevant business object's current state. 
+
+**Frozen Rules:**
+- Every approval has an expiry. Exact TTL may be configured by tenant/risk class later.
+- State change invalidates approval immediately even if TTL has not expired.
+- Policy change invalidates approval.
+- Proposal/hash mismatch invalidates approval.
+- Class D actions always revalidate immediately before execution.
+
+*Example: If an AI proposes to move a lead from Interested to Follow-up, but a salesperson manually moves it to Won before the user clicks approve, the approval must be rejected as `APPROVAL_REJECTED_STALE_STATE`.*
+
 ---
 
 ## 9. Frozen AI-00 Decisions
 
-These decisions are explicitly **FROZEN** for Phase 1:
+These decisions are explicitly **FROZEN**:
 - [x] Swarajya owns business truth.
 - [x] Vidurai owns AI context/memory/governance.
-- [x] Models remain replaceable.
-- [x] No model-per-tenant architecture.
-- [x] Tenant personalisation comes from contracts + retrieval.
+- [x] Model is replaceable reasoning provider.
+- [x] Model cannot execute business tools.
+- [x] Agent Runtime owns orchestration.
+- [x] Tenant isolation mandatory everywhere.
+- [x] No model-per-tenant.
+- [x] Tenant Contract + retrieval personalisation.
 - [x] Fine-tuning deferred.
-- [x] Qwen Code is builder tooling.
-- [x] LLM never directly accesses Neon.
-- [x] Business mutation occurs only through Swarajya tools.
-- [x] High-impact actions require human approval.
-- [x] Every AI request has explicit tenant scope.
-- [x] GLM via LM Studio is only the first reference provider.
-- [x] First AI features are Ask Swarajya, Daily Owner Brief, Next Action.
+- [x] Qwen Code = builder tooling.
+- [x] No direct LLM → Neon.
+- [x] Human approval required for Class D.
+- [x] Approval bound to state + expiry.
+- [x] Canonical TIC lives in Swarajya backend.
+- [x] GitOps TIC support optional.
+- [x] Task context cannot override policy.
+- [x] GLM + LM Studio = reference provider only.
+- [x] Initial features: Ask Swarajya / Daily Brief / Next Action.

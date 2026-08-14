@@ -10,7 +10,7 @@ The Swarajya Agent Runtime must interface with models through a unified abstract
 - **Health Checks**: Verification of endpoint availability and latency.
 - **Discovery**: Dynamic detection of context windows and model capabilities.
 - **Structured Completion**: Guaranteeing JSON/schema-compliant outputs for planning and tool selection.
-- **Tool Calling**: Native or emulated support for the Swarajya Tool Envelope.
+- **Tool-Call Generation**: Native or emulated support for generating the Swarajya Tool Envelope. The model provider *never executes tools*.
 - **Streaming**: Token-by-token generation for user-facing latency requirements.
 - **Context Limits**: Explicit bounds handling (preventing truncation of safety rules).
 - **Timeout & Cancellation**: Deterministic abortion of stuck or runaway inferences.

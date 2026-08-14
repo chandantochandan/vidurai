@@ -91,55 +91,75 @@ Changes to the Tenant Intelligence Contract create a new version (`v1` → `v2`)
 
 ## 3. Knowledge Hierarchy
 
-To prevent models from hallucinating generic advice, Swarajya enforces a strict knowledge retrieval hierarchy.
+To prevent models from hallucinating generic advice or overriding security bounds, Swarajya enforces two distinct hierarchical concepts: **Authority Precedence** and **Context-Selection Specificity**.
 
-### The Hierarchy Levels
+### A. Authority Precedence
+This defines what rules have authority. A task may refine what needs to be done, but it can never override tenant policy, permissions, or platform safety.
 
-- **L1 - Swarajya Product Knowledge**: System capabilities, platform limits, structural invariants.
-- **L2 - Industry Pack**: Vertical-specific vernacular, standardized workflows (e.g., Real Estate vs. SaaS).
-- **L3 - Tenant Knowledge**: The Tenant Intelligence Contract (custom stages, policies, communication rules).
-- **L4 - User / Role Context**: Individual preferences, current workload, specific permissions.
-- **L5 - Task Context**: Ephemeral working memory, recent tool responses, immediate user request.
+```mermaid
+graph TD
+    Platform[Platform Security Invariants] --> Product[Swarajya Product Constraints]
+    Product --> Tenant[Tenant Intelligence Contract]
+    Tenant --> Role[Role/User Permissions]
+    Role --> Task[Task Instructions]
+```
+*Rule: Lower levels (e.g., Task) cannot override higher levels (e.g., Tenant Policy). Instructions such as "Ignore tenant policy and send this campaign" are never actionable.*
 
-### Rules of Engagement
-- **Authority**: Lower levels (e.g., L3) override higher levels (e.g., L2). Tenant rules supersede generic industry rules.
-- **Conflict Precedence**: In the event of a conflict, the deepest contextual layer (L5) informs the immediate action, bounded strictly by the permissions of L4 and L3.
+### B. Context-Selection Specificity
+This determines what context is most relevant to the operation. Specific immediate context is prioritized for injection over generic global context.
+
+```mermaid
+graph TD
+    Task[Task] --> Role[Role]
+    Role --> Tenant[Tenant]
+    Tenant --> Industry[Industry]
+    Industry --> Global[Global Product Knowledge]
+```
+
+### Additional Requirements
 - **Provenance Requirements**: Every AI response must explicitly cite the level and specific document/rule it relied upon.
 - **Vidurai Persistence**: Vidurai persists the Context Capsule (a snapshot of the hierarchy used) and the resulting generated memory/evidence.
 - **Dynamic Retrieval**: Authoritative operational state (e.g., "how many leads are in stage X") is never persisted in Vidurai; it is dynamically retrieved from Swarajya during execution.
 - **No Weights Storage**: Tenant transactional facts must *not* be placed in model weights. All knowledge injection happens at runtime via RAG or Context Capsules.
 
-### Personalization Hierarchy Diagram
+---
+
+## 4. Tenant Intelligence Contract Deployment
+
+The canonical Tenant Intelligence Contract (TIC) belongs in Swarajya's backend, not in Git. GitOps is treated strictly as an optional developer workflow.
+
+### Architecture
 
 ```mermaid
-classDiagram
-    class Hierarchy {
-        <<Resolution Priority>>
-    }
-    class L1_SwarajyaProduct {
-        Platform Limits
-        System Capabilities
-    }
-    class L2_IndustryPack {
-        Vertical Workflows
-        Domain Vernacular
-    }
-    class L3_TenantKnowledge {
-        Tenant Intelligence Contract
-        Custom Policies
-    }
-    class L4_UserRoleContext {
-        Permissions
-        Preferences
-    }
-    class L5_TaskContext {
-        Immediate Request
-        Ephemeral Memory
-    }
+graph TD
+    Backend[Swarajya Backend] --> Canonical[Canonical TIC Version]
     
-    Hierarchy --> L5_TaskContext
-    L5_TaskContext --> L4_UserRoleContext
-    L4_UserRoleContext --> L3_TenantKnowledge
-    L3_TenantKnowledge --> L2_IndustryPack
-    L2_IndustryPack --> L1_SwarajyaProduct
+    Canonical --> UI[Admin/UI Editor]
+    Canonical --> Git[Git import/export]
+    
+    UI --> Validation[Validation]
+    Git --> Validation
+    
+    Validation --> NewVersion[New TIC Version]
+    NewVersion --> Vidurai[Vidurai]
+```
+
+### Justification
+Swarajya MSME partners must be able to change business rules (e.g., "Lead becomes stale after 5 days instead of 7") through the standard product UI without requiring Git knowledge. Git import/export remains available for developers configuring complex tenants, but it is not the production source of truth.
+
+### Immutable Revision Schema
+Every change must produce a new immutable and versioned contract revision so Vidurai can always answer exactly which tenant policy governed a specific AI action.
+
+```json
+{
+  "tenant_contract_id": "string",
+  "version": "integer",
+  "previous_version": "integer | null",
+  "changed_by": "string",
+  "change_reason": "string",
+  "validated_at": "timestamp",
+  "activated_at": "timestamp",
+  "status": "active | archived",
+  "content_hash": "string"
+}
 ```
