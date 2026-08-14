@@ -13,7 +13,7 @@ import re
 import time
 from typing import List, Dict, Optional, Any, Tuple
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 
 from .contracts import (
     ContractType, ContractStatus,
@@ -512,7 +512,7 @@ class ContractService:
         If known_baseline_hash is provided, generate a delta capsule.
         """
         capsule_id = str(uuid.uuid4())
-        now = datetime.utcnow().isoformat() + "Z"
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         inclusion_log = []
         exclusion_log = []
 
@@ -749,11 +749,13 @@ class ContractService:
                      "accepted_work_packages"]:
             if key in content:
                 constraints[key] = content[key]
-        # Reviewer gets mission and content/domain rules too
+        # Reviewer and executor get content/domain rules too
+        if role in ["senior_engineering_reviewer", "implementation_executor"]:
+            if "content_or_domain_rules" in content:
+                constraints["content_or_domain_rules"] = content["content_or_domain_rules"]
         if role == "senior_engineering_reviewer":
-            for key in ["mission", "content_or_domain_rules"]:
-                if key in content:
-                    constraints[key] = content[key]
+            if "mission" in content:
+                constraints["mission"] = content["mission"]
         return constraints
 
     def _extract_capabilities(self, content: Dict[str, Any], role: str) -> Dict[str, Any]:
