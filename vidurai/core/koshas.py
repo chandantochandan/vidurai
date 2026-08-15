@@ -30,6 +30,10 @@ try:
 except ImportError:
     RL_AGENT_AVAILABLE = False
     logger.warning("RL Agent module not available")
+    class RewardProfile: pass
+    class Action: pass
+    class Outcome: pass
+    class VismritiRLAgent: pass
 
 
 class Memory(BaseModel):

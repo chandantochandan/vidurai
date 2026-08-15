@@ -2074,7 +2074,97 @@ def diagnose():
     else:
         click.echo("Database: Not found")
         
+    try:
+        from vidurai.core.providers.config import LocalInferenceConfig
+        from vidurai.core.providers.lm_studio import LMStudioProvider
+        config = LocalInferenceConfig()
+        provider = LMStudioProvider(config)
+        click.echo(f"AI provider: {config.provider_type}")
+        click.echo(f"Provider status: {'available' if provider.health() else 'unavailable'}")
+        click.echo(f"Configured model: {config.model_id}")
+        click.echo("Inference mode: local")
+    except Exception as e:
+        click.echo(f"AI provider: error ({e})")
+
     click.echo("--- End Diagnostics ---")
+
+@cli.group("intelligence")
+def intelligence():
+    """AI-01 Local Intelligence operations."""
+    pass
+
+@intelligence.command("ask")
+@click.option("--project", required=True, help="Absolute path to project root")
+@click.option("--role", required=True, help="Agent role (e.g. implementation_executor)")
+@click.option("--task", required=True, help="Task instruction/question")
+def intelligence_ask(project, role, task):
+    """Ask a question using the local LM Studio model."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.daemon.capsules.contract_service import ContractService
+    from vidurai.core.providers.config import LocalInferenceConfig
+    from vidurai.core.providers.lm_studio import LMStudioProvider
+    import json
+    
+    click.echo("Generating Context Capsule...")
+    db_path = Path(os.environ.get("VIDURAI_DB_PATH", VIDURAI_HOME / "vidurai.db"))
+    db = MemoryDatabase(db_path=db_path)
+    service = ContractService(db)
+    
+    capsule = service.compose_agent_context(project, role, task={"objective": task, "allowed_scope": ["read"]})
+    
+    config = LocalInferenceConfig()
+    try:
+        provider = LMStudioProvider(config)
+    except Exception as e:
+        click.echo(f"Failed to initialize provider: {e}", err=True)
+        sys.exit(1)
+        
+    if not provider.health():
+        click.echo("Error: LM Studio is unavailable. Please start it.", err=True)
+        sys.exit(1)
+        
+    schema = {
+        "type": "object",
+        "properties": {
+            "summary": {"type": "string"},
+            "relevant_facts": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "statement": {"type": "string"},
+                        "source_refs": {"type": "array", "items": {"type": "string"}}
+                    },
+                    "required": ["statement", "source_refs"]
+                }
+            },
+            "unresolved_items": {"type": "array", "items": {"type": "string"}},
+            "recommended_next_step": {"type": "string"},
+            "confidence": {"type": "string", "enum": ["low", "medium", "high"]}
+        },
+        "required": ["summary", "relevant_facts", "unresolved_items", "recommended_next_step", "confidence"]
+    }
+    
+    messages = [
+        {"role": "system", "content": f"You are a local intelligence agent. Use this context strictly:\n{json.dumps(capsule.to_dict())}"},
+        {"role": "user", "content": task}
+    ]
+    
+    click.echo(f"Sending to {config.model_id} via {config.provider_type}...")
+    try:
+        response = provider.structured_completion(messages, schema)
+        click.echo("\n--- Response ---")
+        click.echo(json.dumps(response, indent=2))
+        
+        click.echo("\n--- Provenance ---")
+        click.echo(f"Capsule ID: {capsule.capsule_id}")
+        click.echo(f"Capsule Hash: {capsule.context_hash}")
+        click.echo(f"Provider: {config.provider_type}")
+        click.echo(f"Model: {config.model_id}")
+        
+    except Exception as e:
+        click.echo(f"Inference Failed: {e}", err=True)
+        sys.exit(1)
 
 if __name__ == '__main__':
     cli()
