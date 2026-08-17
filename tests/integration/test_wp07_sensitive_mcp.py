@@ -55,13 +55,13 @@ async def test_mcp_capsule_sensitive_flow():
                 }
             )
         )
-        res1 = await gateway.call_tool(req_preview)
+        res1 = await gateway.call_tool(None, req_preview.params)
         assert res1.is_error == True
         assert "sensitive-read" in res1.content[0].text
 
         # 2. Grant sensitive-read and try again -> should succeed
         pm.grant("client1", Permission.SENSITIVE_READ)
-        res2 = await gateway.call_tool(req_preview)
+        res2 = await gateway.call_tool(None, req_preview.params)
         assert res2.is_error == False
         data = json.loads(res2.content[0].text)
         assert data["status"] == "preview_ready"
@@ -85,7 +85,7 @@ async def test_mcp_capsule_sensitive_flow():
                 arguments={"capsule_id": capsule_id, "project_path": tmpdir}
             )
         )
-        res3 = await gateway2.call_tool(req_consume2)
+        res3 = await gateway2.call_tool(None, req_consume2.params)
         assert res3.is_error == True
         assert "another client" in res3.content[0].text
 
@@ -97,13 +97,13 @@ async def test_mcp_capsule_sensitive_flow():
                 arguments={"capsule_id": capsule_id, "project_path": tmpdir}
             )
         )
-        res4 = await gateway.call_tool(req_consume1)
+        res4 = await gateway.call_tool(None, req_consume1.params)
         assert res4.is_error == False
         capsule_data = json.loads(res4.content[0].text)
         assert len(capsule_data["items"]) == 1 # only decision matches task (working1 doesn't have "architecture")
         
         # 6. Test VS Code Reject Flow
-        res5 = await gateway.call_tool(req_preview)
+        res5 = await gateway.call_tool(None, req_preview.params)
         capsule_id2 = json.loads(res5.content[0].text)["capsule_id"]
         
         res_reject = subprocess.run([".venv/bin/vidurai", "capsule", "reject", capsule_id2, "client1"], check=True, capture_output=True, text=True, env={**os.environ, "VIDURAI_HOME": tmpdir})
@@ -116,5 +116,5 @@ async def test_mcp_capsule_sensitive_flow():
                 arguments={"capsule_id": capsule_id2, "project_path": tmpdir}
             )
         )
-        res6 = await gateway.call_tool(req_consume_rejected)
+        res6 = await gateway.call_tool(None, req_consume_rejected.params)
         assert res6.is_error == True

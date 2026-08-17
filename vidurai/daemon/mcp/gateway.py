@@ -36,8 +36,8 @@ class MCPGateway:
             raise ValueError("Authentication failed")
             
         # Setup MCP handlers
-        self.server._request_handlers[types.ListToolsRequest] = self.list_tools
-        self.server._request_handlers[types.CallToolRequest] = self.call_tool_with_safeguards
+        self.server.add_request_handler("tools/list", types.PaginatedRequestParams, self.list_tools)
+        self.server.add_request_handler("tools/call", types.CallToolRequestParams, self.call_tool_with_safeguards)
         
     def _get_db(self) -> MemoryDatabase:
         return MemoryDatabase(self.db_path)
@@ -64,7 +64,7 @@ class MCPGateway:
         )
         return has_perm
 
-    async def list_tools(self, request: types.ListToolsRequest) -> types.ListToolsResult:
+    async def list_tools(self, ctx, params: types.PaginatedRequestParams | None = None) -> types.ListToolsResult:
         if not self._check_auth_active():
             raise RuntimeError("Authentication revoked during active session")
             
@@ -235,36 +235,47 @@ class MCPGateway:
         ]
         return types.ListToolsResult(tools=tools)
 
-    async def call_tool_with_safeguards(self, request: types.CallToolRequest) -> types.CallToolResult:
+    async def call_tool_with_safeguards(self, ctx, params: types.CallToolRequestParams) -> types.CallToolResult:
         """Wrapper to enforce session auth, size limits, and timeouts."""
         if not self._check_auth_active():
             return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Authentication revoked.")])
             
         # Size limit check (simulate by checking args length since we can't easily intercept raw stdio bytes here)
-        args_str = json.dumps(request.params.arguments or {})
+        args_str = json.dumps(params.arguments or {})
         if len(args_str) > 1024 * 1024:  # 1MB limit
             return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Payload exceeds maximum size limit (1MB).")])
             
         try:
             # 30 second timeout for any tool call
-            return await asyncio.wait_for(self.call_tool(request), timeout=30.0)
+            return await asyncio.wait_for(self.call_tool(ctx, params), timeout=30.0)
         except asyncio.TimeoutError:
             return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Request timed out.")])
         except asyncio.CancelledError:
             logger.info("Request cancelled by client disconnect")
             raise
 
-    async def call_tool(self, request: types.CallToolRequest) -> types.CallToolResult:
-        name = request.params.name
-        args = request.params.arguments or {}
+    async def call_tool(self, ctx, params: types.CallToolRequestParams) -> types.CallToolResult:
+        name = params.name
+        args = params.arguments or {}
         
         project_path = args.get("project_path")
         
         if not project_path:
             return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: project_path is required.")])
 
-        if project_path == "." or not project_path.startswith("/"):
-            return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Ambiguous project scope. Absolute path required.")])
+        if project_path == "." or not project_path.strip():
+            return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Ambiguous project scope. Absolute path or explicit scope required.")])
+
+        contract_tools = {
+            "get_agent_context",
+            "get_context_delta",
+            "acknowledge_context",
+            "get_project_operating_contract",
+            "get_agent_capability_contract"
+        }
+
+        if name not in contract_tools and not project_path.startswith("/"):
+            return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Ambiguous project scope. Absolute path required for this tool.")])
 
         try:
             if name == "get_project_context":

@@ -35,15 +35,15 @@ async def test_mcp_gateway_core_and_auth():
         pm = gateway.permission_manager
         
         # Test active revocation
-        req_list = types.ListToolsRequest(method="tools/list")
-        res_list = await gateway.list_tools(req_list)
+        req_list_params = types.ListToolsRequest(method="tools/list").params
+        res_list = await gateway.list_tools(None, req_list_params)
         tool_names = {t.name for t in res_list.tools}
         required_tools = {"get_project_context", "search_memories", "create_evidence", "get_agent_context"}
         assert required_tools.issubset(tool_names), f"Missing required tools: {required_tools - tool_names}"
         
         auth.revoke("test_client")
         with pytest.raises(RuntimeError, match="Authentication revoked"):
-            await gateway.list_tools(req_list)
+            await gateway.list_tools(None, req_list_params)
             
         # Restore auth
         token2 = auth.generate_credential("test_client")
@@ -57,7 +57,7 @@ async def test_mcp_gateway_core_and_auth():
                 arguments={"project_path": "a" * (1024 * 1024 + 1)}
             )
         )
-        res_large = await gateway.call_tool_with_safeguards(req_large)
+        res_large = await gateway.call_tool_with_safeguards(None, req_large.params)
         assert res_large.is_error
         assert "exceeds maximum size limit" in res_large.content[0].text
         
@@ -70,10 +70,33 @@ async def test_mcp_gateway_core_and_auth():
                 arguments={"project_path": tmpdir}
             )
         )
-        res_ctx = await gateway.call_tool_with_safeguards(req_ctx)
+        res_ctx = await gateway.call_tool_with_safeguards(None, req_ctx.params)
         assert not res_ctx.is_error
         data_ctx = json.loads(res_ctx.content[0].text)
         assert data_ctx["_metadata"]["disclosure"] == "Context supplied via Vidurai MCP Gateway"
+        
+        # Test tool-aware scope validation
+        req_relative_fs = types.CallToolRequest(
+            method="tools/call",
+            params=types.CallToolRequestParams(
+                name="get_project_context",
+                arguments={"project_path": "ritavaani"}
+            )
+        )
+        res_relative_fs = await gateway.call_tool_with_safeguards(None, req_relative_fs.params)
+        assert res_relative_fs.is_error
+        assert "Absolute path required for this tool" in res_relative_fs.content[0].text
+
+        req_relative_contract = types.CallToolRequest(
+            method="tools/call",
+            params=types.CallToolRequestParams(
+                name="get_agent_context",
+                arguments={"project_path": "ritavaani", "agent_role": "test"}
+            )
+        )
+        res_relative_contract = await gateway.call_tool_with_safeguards(None, req_relative_contract.params)
+        error_msg = res_relative_contract.content[0].text if res_relative_contract.is_error else ""
+        assert "Absolute path required" not in error_msg
         
         # Test evidence mutation WP-02 pipeline
         req_mut = types.CallToolRequest(
@@ -83,7 +106,7 @@ async def test_mcp_gateway_core_and_auth():
                 arguments={"project_path": tmpdir, "content": "hello", "source": "test"}
             )
         )
-        res_mut = await gateway.call_tool_with_safeguards(req_mut)
+        res_mut = await gateway.call_tool_with_safeguards(None, req_mut.params)
         assert res_mut.is_error
         assert "Permission denied" in res_mut.content[0].text
         
@@ -96,13 +119,13 @@ async def test_mcp_gateway_core_and_auth():
                 arguments={"project_path": tmpdir, "content": "hello", "source": "test", "event_id": event_id, "timestamp": 1234567890000}
             )
         )
-        res_mut2 = await gateway.call_tool_with_safeguards(req_mut2)
+        res_mut2 = await gateway.call_tool_with_safeguards(None, req_mut2.params)
         assert not res_mut2.is_error
         data_mut = json.loads(res_mut2.content[0].text)
         assert data_mut["status"] == "recorded"
         
         # Duplicate idempotency check
-        res_mut3 = await gateway.call_tool_with_safeguards(req_mut2)
+        res_mut3 = await gateway.call_tool_with_safeguards(None, req_mut2.params)
         assert not res_mut3.is_error
         data_mut3 = json.loads(res_mut3.content[0].text)
         assert data_mut3["status"] == "duplicate"
@@ -115,7 +138,7 @@ async def test_mcp_gateway_core_and_auth():
                 arguments={"project_path": tmpdir, "content": "hello modified", "source": "test", "event_id": event_id}
             )
         )
-        res_conflict = await gateway.call_tool_with_safeguards(req_conflict)
+        res_conflict = await gateway.call_tool_with_safeguards(None, req_conflict.params)
         assert res_conflict.is_error
         assert "conflict" in res_conflict.content[0].text.lower()
         

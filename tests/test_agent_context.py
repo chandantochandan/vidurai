@@ -677,7 +677,7 @@ class TestJourneyF:
             )
         )
 
-        result = asyncio.run(gateway.call_tool(req))
+        result = asyncio.run(gateway.call_tool(None, req.params))
         assert result.is_error == False
         data = json.loads(result.content[0].text)
         assert "capsule_id" in data
