@@ -163,7 +163,9 @@ class ProjectDragService:
                 candidates.append(self._build(scope, task, "capability_contract_drift", "potential_drag", "high", .93, [event], "Recorded activity is outside the agent role capability contract.", [], "Route activity to the authorised role or human.", "The contract may need explicit revision."))
         if task:
             for event in events:
-                if event.get("session_id"):
+                # Project-level observations (for example a reviewer receiving
+                # their first context) are not executor activity for this task.
+                if event.get("session_id") and event.get("task_id") == task["task_id"]:
                     session = self.orchestration.get_session(event["session_id"])
                     if session and session["role"] != task["requested_role"]:
                         candidates.append(self._build(scope, task, "task_role_mismatch", "potential_drag", "high", .95, [event], "The session role does not match the approved task's requested role.", [], "Route the task to the approved role or obtain a human-approved reassignment.", "A founder may explicitly reassign the task."))

@@ -254,3 +254,12 @@ class InspectorService:
         result = ProjectDragService(self.db).resolve_finding(finding_id, resolution, actor, reason, provenance)
         self.log_audit("resolve_project_drag_finding", finding_id, result["project"], actor, "success", reason)
         return result
+
+    def get_task_health(self, project_scope: str, task_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """Inspector readiness for DRAG-02 health without UI redesign."""
+        from vidurai.daemon.drag_live import LiveDragService
+        return LiveDragService(self.db).get_task_health(project_scope, task_id)
+
+    def get_active_drag_advisories(self, project_scope: str, task_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        from vidurai.daemon.drag_live import LiveDragService
+        return LiveDragService(self.db).active_advisories(project_scope, task_id)

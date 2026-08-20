@@ -2121,6 +2121,27 @@ def handoff_show(handoff_id):
     from vidurai.daemon.orchestration import OrchestrationService
     click.echo(json.dumps(OrchestrationService(MemoryDatabase()).get_handoff(handoff_id) or {"status": "not_found"}, indent=2))
 
+@cli.group("drag")
+def drag_group():
+    """DRAG-02 advisory task-health reports."""
+
+
+@drag_group.command("report")
+@click.option("--project", required=True)
+@click.option("--task", "task_id")
+@click.option("--format", "output_format", type=click.Choice(["markdown", "json"]), default="markdown")
+@click.option("--output", type=click.Path())
+def drag_report(project, task_id, output_format, output):
+    """Export bounded, evidence-backed task health without raw logs."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.daemon.drag_live import LiveDragService
+    rendered = LiveDragService(MemoryDatabase()).export_report(project, task_id, output_format)
+    if output:
+        with open(output, "w") as handle: handle.write(rendered)
+    else:
+        click.echo(rendered)
+
+
 @cli.command("diagnose")
 def diagnose():
     """Run health diagnostics and system checks."""

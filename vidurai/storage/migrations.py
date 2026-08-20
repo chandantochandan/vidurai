@@ -4,7 +4,7 @@ from typing import Callable, List, Tuple
 
 logger = logging.getLogger("vidurai.storage.migrations")
 
-TARGET_SCHEMA_VERSION = 11
+TARGET_SCHEMA_VERSION = 12
 
 class MigrationError(Exception):
     pass
@@ -474,6 +474,59 @@ def _migration_v11(conn: sqlite3.Connection):
     conn.execute("CREATE INDEX IF NOT EXISTS idx_project_drag_history_finding ON project_drag_finding_history(finding_id, created_at)")
 
 
+def _migration_v12(conn: sqlite3.Connection):
+    # v12: DRAG-02 normalized observations and persisted advisory task health.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS project_drag_observations (
+            observation_id TEXT PRIMARY KEY NOT NULL,
+            project_scope TEXT NOT NULL,
+            task_id TEXT,
+            session_id TEXT,
+            client_id TEXT,
+            agent_role TEXT,
+            observation_type TEXT NOT NULL,
+            evidence_refs TEXT NOT NULL,
+            scope_delta TEXT,
+            context_hash TEXT,
+            baseline_hash TEXT,
+            risk_tags TEXT NOT NULL,
+            acceptance_criteria_refs TEXT NOT NULL,
+            material_change INTEGER NOT NULL DEFAULT 0,
+            provenance TEXT NOT NULL,
+            observed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(task_id) REFERENCES governed_tasks(task_id) ON DELETE SET NULL,
+            FOREIGN KEY(session_id) REFERENCES agent_sessions(session_id) ON DELETE SET NULL
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_drag_observations_task ON project_drag_observations(project_scope, task_id, observation_type, observed_at)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS project_task_health (
+            health_id TEXT PRIMARY KEY NOT NULL,
+            project_scope TEXT NOT NULL,
+            task_id TEXT,
+            status TEXT NOT NULL CHECK (status IN ('on_track', 'needs_attention', 'potential_drag', 'legitimate_expansion', 'blocked', 'awaiting_human_decision')),
+            content TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            provenance TEXT NOT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(project_scope, task_id),
+            FOREIGN KEY(task_id) REFERENCES governed_tasks(task_id) ON DELETE SET NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS project_task_health_history (
+            history_id TEXT PRIMARY KEY NOT NULL,
+            health_id TEXT NOT NULL,
+            status TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            provenance TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(health_id) REFERENCES project_task_health(health_id) ON DELETE RESTRICT
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_task_health_history ON project_task_health_history(health_id, created_at)")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     None, # v0 -> v1 is base schema
     _migration_v2, # v1 -> v2
@@ -486,6 +539,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_v9, # v8 -> v9
     _migration_v10, # v9 -> v10
     _migration_v11, # v10 -> v11
+    _migration_v12, # v11 -> v12
 ]
 
 def get_current_version(conn: sqlite3.Connection) -> int:

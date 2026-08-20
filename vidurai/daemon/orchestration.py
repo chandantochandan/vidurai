@@ -22,6 +22,15 @@ class OrchestrationService:
     def __init__(self, db: MemoryDatabase):
         self.db = db
 
+    def _observe_live(self, project_scope: str, observation_type: str, provenance: str, **kwargs) -> None:
+        """Best-effort DRAG-02 checkpoint hook; never blocks governed work."""
+        try:
+            from vidurai.daemon.drag_live import LiveDragService
+            LiveDragService(self.db).observe(project_scope, observation_type, provenance, **kwargs)
+        except Exception:
+            # Advisory observation cannot change task/session/handoff semantics.
+            pass
+
     def resolve_scope(self, scope: str) -> str:
         """Resolve only registered aliases or a contract's explicit canonical path."""
         with self.db.get_connection_for_reading() as conn:
@@ -86,7 +95,9 @@ class OrchestrationService:
         if not approved_by:
             raise ValueError("approved_by is required")
         self.db._enqueue("UPDATE governed_tasks SET approval_state='approved' WHERE task_id=? AND approval_state='draft'", (task_id,)).result()
-        return self.get_task(task_id) or {}
+        result = self.get_task(task_id) or {}
+        if result: self._observe_live(result["project_scope"], "human_decision", "task approved by " + approved_by, task_id=task_id, details={"decision": "task_approved", "approved_by": approved_by})
+        return result
 
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         with self.db.get_connection_for_reading() as conn:
@@ -113,11 +124,15 @@ class OrchestrationService:
                 raise ValueError("session task must be explicitly approved")
         session_id = str(uuid.uuid4())
         self.db._enqueue("INSERT INTO agent_sessions(session_id, client_id, agent_identity, role, project_scope, task_id, session_state) VALUES (?, ?, ?, ?, ?, ?, 'new')", (session_id, client_id, agent_identity, role, scope, task_id)).result()
-        return self.get_session(session_id) or {}
+        result = self.get_session(session_id) or {}
+        self._observe_live(scope, "implementation_change", "agent session started", task_id=task_id, session_id=session_id, details={"session_started": True})
+        return result
 
     def acknowledge_session(self, session_id: str, baseline_hash: str, context_hash: str) -> Dict[str, Any]:
         self.db._enqueue("UPDATE agent_sessions SET known_baseline_hash=?, last_context_hash=?, session_state='context_ready', last_seen=CURRENT_TIMESTAMP WHERE session_id=?", (baseline_hash, context_hash, session_id)).result()
-        return self.get_session(session_id) or {}
+        result = self.get_session(session_id) or {}
+        if result: self._observe_live(result["project_scope"], "context_delivery", "context baseline acknowledged", task_id=result.get("task_id"), session_id=session_id, baseline_hash=baseline_hash, context_hash=context_hash)
+        return result
 
     def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
         with self.db.get_connection_for_reading() as conn:
@@ -132,7 +147,13 @@ class OrchestrationService:
         handoff_id = str(uuid.uuid4())
         scope = self.resolve_scope(project_scope)
         self.db._enqueue("INSERT INTO handoff_capsules(handoff_id, handoff_type, project_scope, task_id, from_session_id, to_role, content, content_hash, provenance, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ready')", (handoff_id, handoff_type, scope, task_id, from_session_id, to_role, json.dumps(content, sort_keys=True), semantic_hash(content), provenance)).result()
-        return self.get_handoff(handoff_id) or {}
+        result = self.get_handoff(handoff_id) or {}
+        try:
+            from vidurai.daemon.drag_live import LiveDragService
+            LiveDragService(self.db).observe_handoff(result)
+        except Exception:
+            pass
+        return result
 
     def add_handoff_evidence(self, handoff_id: str, evidence_type: str, content: str, provenance: str) -> None:
         self.db._enqueue("INSERT INTO handoff_evidence(evidence_id, handoff_id, evidence_type, content, provenance) VALUES (?, ?, ?, ?, ?)", (str(uuid.uuid4()), handoff_id, evidence_type, content, provenance)).result()
@@ -148,7 +169,13 @@ class OrchestrationService:
 
     def acknowledge_handoff(self, handoff_id: str, session_id: str) -> Dict[str, Any]:
         self.db._enqueue_transaction([("UPDATE handoff_capsules SET status='acknowledged', acknowledged_at=? WHERE handoff_id=?", (_now(), handoff_id)), ("UPDATE agent_sessions SET last_handoff_consumed=?, last_seen=CURRENT_TIMESTAMP WHERE session_id=?", (handoff_id, session_id))]).result()
-        return self.get_handoff(handoff_id) or {}
+        result = self.get_handoff(handoff_id) or {}
+        try:
+            from vidurai.daemon.drag_live import LiveDragService
+            LiveDragService(self.db).observe_handoff(result, consumed_by=session_id)
+        except Exception:
+            pass
+        return result
 
     def export_handoff_markdown(self, handoff_id: str) -> str:
         handoff = self.get_handoff(handoff_id)
