@@ -509,12 +509,12 @@ class TestMigration:
         assert "agent_context_baselines" in tables
         assert "agent_context_acknowledgements" in tables
 
-    def test_schema_version_is_9(self, tmp_path):
+    def test_schema_version_is_10(self, tmp_path):
         db_path = tmp_path / "version_test.db"
         db = MemoryDatabase(db_path=db_path)
         with db.get_connection_for_reading() as conn:
             row = conn.execute("SELECT value FROM metadata WHERE key = 'schema_version'").fetchone()
-        assert int(row["value"]) == 9
+        assert int(row["value"]) == 10
 
 
 # ============================================================================

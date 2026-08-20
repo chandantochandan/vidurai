@@ -4,7 +4,7 @@ from typing import Callable, List, Tuple
 
 logger = logging.getLogger("vidurai.storage.migrations")
 
-TARGET_SCHEMA_VERSION = 9
+TARGET_SCHEMA_VERSION = 10
 
 class MigrationError(Exception):
     pass
@@ -297,6 +297,115 @@ def _migration_v9(conn: sqlite3.Connection):
     conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_context_acks_lookup ON agent_context_acknowledgements(agent_id, client_id, project_scope)")
 
 
+def _migration_v10(conn: sqlite3.Connection):
+    """CTX-01: governed project state, tasks, sessions, and handoffs."""
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS project_current_states (
+            state_id TEXT PRIMARY KEY NOT NULL,
+            project_scope TEXT UNIQUE NOT NULL,
+            state_version INTEGER NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('draft', 'active', 'superseded', 'archived')),
+            content TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            provenance TEXT NOT NULL,
+            confirmed_by TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            activated_at TIMESTAMP
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS project_state_versions (
+            version_id TEXT PRIMARY KEY NOT NULL,
+            state_id TEXT NOT NULL,
+            state_version INTEGER NOT NULL,
+            content TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            provenance TEXT NOT NULL,
+            confirmed_by TEXT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            activated_at TIMESTAMP,
+            FOREIGN KEY(state_id) REFERENCES project_current_states(state_id) ON DELETE CASCADE,
+            UNIQUE(state_id, state_version)
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS governed_tasks (
+            task_id TEXT PRIMARY KEY NOT NULL,
+            project_scope TEXT NOT NULL,
+            title TEXT NOT NULL,
+            objective TEXT NOT NULL,
+            requested_role TEXT NOT NULL,
+            approved_scope TEXT NOT NULL,
+            acceptance_criteria TEXT NOT NULL,
+            constraints_json TEXT NOT NULL,
+            forbidden_scope_json TEXT NOT NULL,
+            source_provenance TEXT NOT NULL,
+            approval_state TEXT NOT NULL CHECK (approval_state IN ('draft', 'approved', 'rejected', 'completed', 'cancelled')),
+            content_hash TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            started_at TIMESTAMP,
+            completed_at TIMESTAMP
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_governed_tasks_project ON governed_tasks(project_scope, approval_state)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS agent_sessions (
+            session_id TEXT PRIMARY KEY NOT NULL,
+            client_id TEXT NOT NULL,
+            agent_identity TEXT NOT NULL,
+            role TEXT NOT NULL,
+            project_scope TEXT NOT NULL,
+            task_id TEXT,
+            known_baseline_hash TEXT,
+            last_context_hash TEXT,
+            last_handoff_consumed TEXT,
+            session_state TEXT NOT NULL CHECK (session_state IN ('new', 'context_ready', 'working', 'awaiting_review', 'blocked', 'completed', 'closed')),
+            started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            last_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(task_id) REFERENCES governed_tasks(task_id) ON DELETE SET NULL
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_sessions_lookup ON agent_sessions(client_id, agent_identity, project_scope)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS handoff_capsules (
+            handoff_id TEXT PRIMARY KEY NOT NULL,
+            handoff_type TEXT NOT NULL CHECK (handoff_type IN ('task', 'work_completion', 'review', 'decision_delta')),
+            project_scope TEXT NOT NULL,
+            task_id TEXT,
+            from_session_id TEXT,
+            to_role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            provenance TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('ready', 'acknowledged', 'archived')),
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            acknowledged_at TIMESTAMP,
+            FOREIGN KEY(task_id) REFERENCES governed_tasks(task_id) ON DELETE SET NULL,
+            FOREIGN KEY(from_session_id) REFERENCES agent_sessions(session_id) ON DELETE SET NULL
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_handoffs_project ON handoff_capsules(project_scope, handoff_type, status)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS handoff_evidence (
+            evidence_id TEXT PRIMARY KEY NOT NULL,
+            handoff_id TEXT NOT NULL,
+            evidence_type TEXT NOT NULL CHECK (evidence_type IN ('agent_claim', 'repository_evidence', 'test_evidence', 'terminal_evidence', 'vidurai_observed_evidence', 'review_result', 'human_acceptance')),
+            content TEXT NOT NULL,
+            provenance TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(handoff_id) REFERENCES handoff_capsules(handoff_id) ON DELETE CASCADE
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS project_scope_aliases (
+            alias TEXT PRIMARY KEY NOT NULL,
+            project_scope TEXT NOT NULL,
+            provenance TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     None, # v0 -> v1 is base schema
     _migration_v2, # v1 -> v2
@@ -307,6 +416,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_v7, # v6 -> v7
     _migration_v8, # v7 -> v8
     _migration_v9, # v8 -> v9
+    _migration_v10, # v9 -> v10
 ]
 
 def get_current_version(conn: sqlite3.Connection) -> int:

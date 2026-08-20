@@ -22,6 +22,7 @@ from .contracts import (
     AgentContextCapsule,
 )
 from vidurai.storage.database import MemoryDatabase
+from vidurai.daemon.orchestration import OrchestrationService
 
 logger = logging.getLogger("vidurai.capsules.contract_service")
 
@@ -59,6 +60,7 @@ class ContractService:
 
     def __init__(self, db: MemoryDatabase):
         self.db = db
+        self.orchestration = OrchestrationService(db)
 
     # =========================================================================
     # Contract CRUD
@@ -299,6 +301,7 @@ class ContractService:
         agent_role: str,
     ) -> Optional[AgentContextBaseline]:
         """Generate a baseline hash from the current state of all relevant contracts."""
+        project_scope = self.orchestration.resolve_scope(project_scope)
         human = self.get_active_contract(ContractType.HUMAN, "global")
         project = self.get_active_contract(ContractType.PROJECT, project_scope)
         agent = self.get_active_contract(ContractType.AGENT_CAPABILITY, agent_role)
@@ -419,7 +422,10 @@ class ContractService:
         }
 
     def _compute_project_state_hash(self, project_scope: str) -> str:
-        """Compute a hash of the current confirmed project state from the memory DB."""
+        """Hash governed state first; retain legacy memory state as migration fallback."""
+        governed = self.orchestration.get_current_state(project_scope)
+        if governed:
+            return governed["content_hash"]
         with self.db.get_connection_for_reading() as conn:
             # Get confirmed/high-salience memories for this project scope
             rows = conn.execute("""
@@ -511,6 +517,7 @@ class ContractService:
         Compose a complete Agent Context Capsule for a given project + role + task.
         If known_baseline_hash is provided, generate a delta capsule.
         """
+        project_scope = self.orchestration.resolve_scope(project_scope)
         capsule_id = str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         inclusion_log = []
@@ -557,9 +564,13 @@ class ContractService:
         forbidden = self._extract_forbidden(agent_content, human_content)
         escalation = self._extract_escalation(agent_content)
 
-        # 3. Current accepted state from memory
-        accepted_state = self._build_accepted_state(project_scope)
-        inclusion_log.append({"section": "current_accepted_state", "reason": "Confirmed memories with CRITICAL/HIGH salience"})
+        # 3. Prefer a governed state; legacy confirmed memories are migration fallback only.
+        accepted_state = self.orchestration.get_current_state(project_scope)
+        if accepted_state:
+            inclusion_log.append({"section": "current_accepted_state", "reason": f"Governed state v{accepted_state['state_version']} confirmed by {accepted_state['confirmed_by']}"})
+        else:
+            accepted_state = self._build_accepted_state(project_scope)
+            inclusion_log.append({"section": "current_accepted_state", "reason": "Legacy confirmed memories with CRITICAL/HIGH salience"})
 
         # 4. Unresolved items
         unresolved = self._build_unresolved(project_scope)
@@ -567,10 +578,14 @@ class ContractService:
             inclusion_log.append({"section": "unresolved_items", "reason": f"{len(unresolved)} unresolved items found"})
 
         # 5. Task
-        task_section = {}
+        task_section = self.orchestration.get_current_task(project_scope)
         if task:
             task_section = task
             inclusion_log.append({"section": "current_task", "reason": "Provided by requestor"})
+        elif task_section.get("status") == "no_approved_task":
+            inclusion_log.append({"section": "current_task", "reason": "No explicitly approved task exists"})
+        else:
+            inclusion_log.append({"section": "current_task", "reason": "Explicit governed approved task"})
 
         # 6. Generate baseline
         baseline = self.generate_baseline(project_scope, agent_role)
@@ -627,9 +642,9 @@ class ContractService:
             capsule_id=capsule_id,
             project_scope=project_scope,
             agent_role=agent_role,
-            task_id=task.get("task_id") if task else None,
-            task_title=task.get("task_title") if task else None,
-            task_objective=task.get("objective") if task else None,
+            task_id=task_section.get("task_id"),
+            task_title=task_section.get("task_title", task_section.get("title")),
+            task_objective=task_section.get("objective"),
             baseline_hash=baseline_hash,
             context_hash="",  # computed below
             human_operating_rules=human_rules,
@@ -654,7 +669,7 @@ class ContractService:
         capsule.total_items = (
             len(human_rules) + len(frozen_decisions) + len(project_constraints) +
             len(capabilities) + len(accepted_state) + len(unresolved) +
-            len(forbidden) + len(escalation) + (1 if task else 0)
+            len(forbidden) + len(escalation) + (1 if task_section else 0)
         )
 
         return capsule
@@ -791,7 +806,7 @@ class ContractService:
         forbidden = []
         forbidden.extend(agent_content.get("must_not", []))
         forbidden.extend(human_content.get("forbidden_actions", []))
-        return list(set(forbidden))
+        return sorted(set(forbidden))
 
     def _extract_escalation(self, agent_content: Dict[str, Any]) -> List[str]:
         """Extract escalation conditions from agent contract."""

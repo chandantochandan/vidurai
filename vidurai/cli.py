@@ -2024,6 +2024,103 @@ def agent_context_contract(action, contract_id, contract_type, name, scope, cont
 
 cli.add_command(agent_context_group)
 
+
+@cli.group("state")
+def state_group():
+    """CTX-01 governed Current Accepted State administration."""
+
+
+@state_group.command("promote")
+@click.option("--project", required=True)
+@click.option("--content-file", type=click.Path(exists=True), required=True)
+@click.option("--provenance", required=True)
+@click.option("--confirmed-by", required=True)
+def state_promote(project, content_file, provenance, confirmed_by):
+    """Explicitly promote founder/architect-confirmed operational state."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.daemon.orchestration import OrchestrationService
+    with open(content_file) as f:
+        content = json.load(f)
+    state = OrchestrationService(MemoryDatabase()).promote_state(project, content, provenance, confirmed_by)
+    click.echo(json.dumps({k: state[k] for k in ("state_id", "project_scope", "state_version", "content_hash", "confirmed_by")}, indent=2))
+
+
+@state_group.command("show")
+@click.option("--project", required=True)
+def state_show(project):
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.daemon.orchestration import OrchestrationService
+    state = OrchestrationService(MemoryDatabase()).get_current_state(project)
+    click.echo(json.dumps(state or {"status": "no_governed_state"}, indent=2))
+
+
+@state_group.command("alias")
+@click.option("--project", required=True)
+@click.option("--alias", required=True)
+@click.option("--provenance", required=True)
+def state_alias(project, alias, provenance):
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.daemon.orchestration import OrchestrationService
+    OrchestrationService(MemoryDatabase()).register_alias(project, alias, provenance)
+    click.echo("Alias registered.")
+
+
+@cli.group("task")
+def task_group():
+    """CTX-01 explicit governed task administration."""
+
+
+@task_group.command("create")
+@click.option("--project", required=True)
+@click.option("--content-file", type=click.Path(exists=True), required=True)
+@click.option("--provenance", required=True)
+def task_create(project, content_file, provenance):
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.daemon.orchestration import OrchestrationService
+    with open(content_file) as f: data = json.load(f)
+    result = OrchestrationService(MemoryDatabase()).create_task(project, data["title"], data["objective"], data["requested_role"], data.get("approved_scope", []), data.get("acceptance_criteria", []), data.get("constraints", []), data.get("forbidden_scope", []), provenance)
+    click.echo(json.dumps(result, indent=2))
+
+
+@task_group.command("approve")
+@click.option("--task-id", required=True)
+@click.option("--approved-by", required=True)
+def task_approve(task_id, approved_by):
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.daemon.orchestration import OrchestrationService
+    click.echo(json.dumps(OrchestrationService(MemoryDatabase()).approve_task(task_id, approved_by), indent=2))
+
+
+@cli.group("handoff")
+def handoff_group():
+    """CTX-01 governed handoff capsules."""
+
+
+@handoff_group.command("export")
+@click.argument("handoff_id")
+@click.option("--format", "output_format", type=click.Choice(["markdown", "json"]), default="markdown")
+@click.option("--output", type=click.Path())
+def handoff_export(handoff_id, output_format, output):
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.daemon.orchestration import OrchestrationService
+    service = OrchestrationService(MemoryDatabase())
+    handoff = service.get_handoff(handoff_id)
+    if not handoff:
+        raise click.ClickException("Handoff not found")
+    result = service.export_handoff_markdown(handoff_id) if output_format == "markdown" else json.dumps(handoff, indent=2)
+    if output:
+        with open(output, "w") as f: f.write(result)
+    else:
+        click.echo(result)
+
+
+@handoff_group.command("show")
+@click.argument("handoff_id")
+def handoff_show(handoff_id):
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.daemon.orchestration import OrchestrationService
+    click.echo(json.dumps(OrchestrationService(MemoryDatabase()).get_handoff(handoff_id) or {"status": "not_found"}, indent=2))
+
 @cli.command("diagnose")
 def diagnose():
     """Run health diagnostics and system checks."""
