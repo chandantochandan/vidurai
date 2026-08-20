@@ -4,7 +4,7 @@ from typing import Callable, List, Tuple
 
 logger = logging.getLogger("vidurai.storage.migrations")
 
-TARGET_SCHEMA_VERSION = 10
+TARGET_SCHEMA_VERSION = 11
 
 class MigrationError(Exception):
     pass
@@ -406,6 +406,74 @@ def _migration_v10(conn: sqlite3.Connection):
     """)
 
 
+def _migration_v11(conn: sqlite3.Connection):
+    # v11: DRAG-01 deterministic, advisory project-drag evidence and findings.
+    # This deliberately references CTX-01 task/session identifiers rather than
+    # introducing a second workflow model.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS project_drag_evidence (
+            evidence_id TEXT PRIMARY KEY NOT NULL,
+            project_scope TEXT NOT NULL,
+            task_id TEXT,
+            session_id TEXT,
+            evidence_type TEXT NOT NULL,
+            payload TEXT NOT NULL,
+            payload_hash TEXT NOT NULL,
+            provenance TEXT NOT NULL,
+            observed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(task_id) REFERENCES governed_tasks(task_id) ON DELETE SET NULL,
+            FOREIGN KEY(session_id) REFERENCES agent_sessions(session_id) ON DELETE SET NULL
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_project_drag_evidence_scope ON project_drag_evidence(project_scope, task_id, evidence_type, observed_at)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS project_drag_findings (
+            finding_id TEXT PRIMARY KEY NOT NULL,
+            project_scope TEXT NOT NULL,
+            task_id TEXT,
+            session_id TEXT,
+            category TEXT NOT NULL,
+            advisory_state TEXT NOT NULL CHECK (advisory_state IN ('on_track', 'needs_attention', 'potential_drag', 'legitimate_expansion', 'blocked')),
+            severity TEXT NOT NULL CHECK (severity IN ('info', 'low', 'medium', 'high')),
+            confidence REAL NOT NULL,
+            evidence_refs TEXT NOT NULL,
+            acceptance_criteria_mapping TEXT NOT NULL,
+            why_flagged TEXT NOT NULL,
+            risk_exceptions TEXT NOT NULL,
+            recommended_fastest_safe_path TEXT NOT NULL,
+            estimated_avoidable_effort TEXT,
+            residual_risk TEXT NOT NULL,
+            requires_human_decision INTEGER NOT NULL DEFAULT 1,
+            source_hash TEXT NOT NULL UNIQUE,
+            provenance TEXT NOT NULL,
+            resolution_state TEXT NOT NULL DEFAULT 'unresolved' CHECK (resolution_state IN ('unresolved', 'confirmed', 'dismissed', 'legitimate')),
+            resolution_reason TEXT,
+            resolved_by TEXT,
+            resolved_at TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(task_id) REFERENCES governed_tasks(task_id) ON DELETE SET NULL,
+            FOREIGN KEY(session_id) REFERENCES agent_sessions(session_id) ON DELETE SET NULL
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_project_drag_findings_scope ON project_drag_findings(project_scope, task_id, advisory_state, resolution_state)")
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS project_drag_finding_history (
+            history_id TEXT PRIMARY KEY NOT NULL,
+            finding_id TEXT NOT NULL,
+            action TEXT NOT NULL,
+            previous_state TEXT,
+            new_state TEXT,
+            actor TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            provenance TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(finding_id) REFERENCES project_drag_findings(finding_id) ON DELETE RESTRICT
+        )
+    """)
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_project_drag_history_finding ON project_drag_finding_history(finding_id, created_at)")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     None, # v0 -> v1 is base schema
     _migration_v2, # v1 -> v2
@@ -417,6 +485,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_v8, # v7 -> v8
     _migration_v9, # v8 -> v9
     _migration_v10, # v9 -> v10
+    _migration_v11, # v10 -> v11
 ]
 
 def get_current_version(conn: sqlite3.Connection) -> int:

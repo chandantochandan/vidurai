@@ -238,6 +238,8 @@ class MCPGateway:
             types.Tool(name="get_current_task", description="Get the explicitly approved current task, or an explicit none result.", inputSchema={"type": "object", "properties": {"project_path": {"type": "string"}}, "required": ["project_path"]}),
             types.Tool(name="get_agent_session", description="Get a registered agent session.", inputSchema={"type": "object", "properties": {"project_path": {"type": "string"}, "session_id": {"type": "string"}}, "required": ["project_path", "session_id"]}),
             types.Tool(name="get_handoff", description="Get a governed handoff capsule with evidence separated from claims.", inputSchema={"type": "object", "properties": {"project_path": {"type": "string"}, "handoff_id": {"type": "string"}}, "required": ["project_path", "handoff_id"]}),
+            types.Tool(name="get_project_drag_findings", description="Get persisted advisory project-drag findings; read-only.", inputSchema={"type": "object", "properties": {"project_path": {"type": "string"}, "task_id": {"type": "string"}}, "required": ["project_path"]}),
+            types.Tool(name="get_task_drag_assessment", description="Return a non-persisted deterministic advisory task assessment; read-only.", inputSchema={"type": "object", "properties": {"project_path": {"type": "string"}, "task_id": {"type": "string"}}, "required": ["project_path"]}),
             types.Tool(name="acknowledge_handoff", description="Record delivery of a handoff to a registered session; requires memory-mutation and is not approval or comprehension.", inputSchema={"type": "object", "properties": {"project_path": {"type": "string"}, "handoff_id": {"type": "string"}, "session_id": {"type": "string"}}, "required": ["project_path", "handoff_id", "session_id"]}),
         ])
         return types.ListToolsResult(tools=tools)
@@ -279,7 +281,7 @@ class MCPGateway:
             "acknowledge_context",
             "get_project_operating_contract",
             "get_agent_capability_contract", "get_current_project_state", "get_current_task",
-            "get_agent_session", "get_handoff", "acknowledge_handoff"
+            "get_agent_session", "get_handoff", "get_project_drag_findings", "get_task_drag_assessment", "acknowledge_handoff"
         }
 
         if name not in contract_tools and not project_path.startswith("/"):
@@ -313,6 +315,20 @@ class MCPGateway:
                     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
                 handoff = OrchestrationService(self._get_db()).get_handoff(args.get("handoff_id", ""))
                 return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(handoff or {"status": "not_found"}))])
+
+            elif name == "get_project_drag_findings":
+                from vidurai.daemon.project_drag import ProjectDragService
+                if not self._verify_permission(Permission.READ_ONLY, project_path, name):
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
+                findings = ProjectDragService(self._get_db()).get_findings(project_path, args.get("task_id"))
+                return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps({"findings": findings}))])
+
+            elif name == "get_task_drag_assessment":
+                from vidurai.daemon.project_drag import ProjectDragService
+                if not self._verify_permission(Permission.READ_ONLY, project_path, name):
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
+                assessment = ProjectDragService(self._get_db()).assess(project_path, args.get("task_id"), persist=False)
+                return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(assessment))])
 
             elif name == "acknowledge_handoff":
                 from vidurai.daemon.orchestration import OrchestrationService

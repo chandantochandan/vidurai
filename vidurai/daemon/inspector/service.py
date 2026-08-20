@@ -242,3 +242,15 @@ class InspectorService:
             self.log_audit("revoke_client", client_id, "global", admin_client_id, "success", "Credential revoked")
             return True
         return False
+
+    def get_project_drag_findings(self, project_scope: str, task_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Inspector read path for advisory DRAG-01 findings."""
+        from vidurai.daemon.project_drag import ProjectDragService
+        return ProjectDragService(self.db).get_findings(project_scope, task_id)
+
+    def resolve_project_drag_finding(self, finding_id: str, resolution: str, actor: str, reason: str, provenance: str) -> Dict[str, Any]:
+        """Persist human resolution without changing a task or agent state."""
+        from vidurai.daemon.project_drag import ProjectDragService
+        result = ProjectDragService(self.db).resolve_finding(finding_id, resolution, actor, reason, provenance)
+        self.log_audit("resolve_project_drag_finding", finding_id, result["project"], actor, "success", reason)
+        return result
