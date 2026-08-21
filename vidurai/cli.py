@@ -2121,6 +2121,19 @@ def handoff_show(handoff_id):
     from vidurai.daemon.orchestration import OrchestrationService
     click.echo(json.dumps(OrchestrationService(MemoryDatabase()).get_handoff(handoff_id) or {"status": "not_found"}, indent=2))
 
+@handoff_group.command("export-latest")
+@click.option("--project", required=True)
+@click.option("--audience", required=True)
+@click.option("--format", "output_format", type=click.Choice(["markdown", "json"]), default="markdown")
+@click.option("--output", type=click.Path())
+def handoff_export_latest(project, audience, output_format, output):
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.daemon.workflow import WorkLifecycleService
+    rendered = WorkLifecycleService(MemoryDatabase()).export_latest(project, audience, output_format)
+    if output:
+        with open(output, "w") as handle: handle.write(rendered)
+    else: click.echo(rendered)
+
 @cli.group("drag")
 def drag_group():
     """DRAG-02 advisory task-health reports."""

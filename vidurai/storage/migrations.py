@@ -4,7 +4,7 @@ from typing import Callable, List, Tuple
 
 logger = logging.getLogger("vidurai.storage.migrations")
 
-TARGET_SCHEMA_VERSION = 12
+TARGET_SCHEMA_VERSION = 13
 
 class MigrationError(Exception):
     pass
@@ -527,6 +527,24 @@ def _migration_v12(conn: sqlite3.Connection):
     conn.execute("CREATE INDEX IF NOT EXISTS idx_task_health_history ON project_task_health_history(health_id, created_at)")
 
 
+def _migration_v13(conn: sqlite3.Connection):
+    # v13: ORCH-01 links durable source evidence to CTX tasks/sessions.  Payloads
+    # are bounded metadata/references; raw terminal output remains at its source.
+    conn.execute("""CREATE TABLE IF NOT EXISTS work_evidence_links (
+        link_id TEXT PRIMARY KEY NOT NULL, project_scope TEXT NOT NULL, task_id TEXT, session_id TEXT,
+        source_type TEXT NOT NULL, source_id TEXT NOT NULL, metadata TEXT NOT NULL, material_change INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL CHECK (status IN ('linked','quarantined')), quarantine_reason TEXT, provenance TEXT NOT NULL,
+        observed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_work_evidence_task ON work_evidence_links(project_scope, task_id, session_id, source_type)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS agent_work_reports (
+        report_id TEXT PRIMARY KEY NOT NULL, project_scope TEXT NOT NULL, task_id TEXT NOT NULL, session_id TEXT NOT NULL,
+        claimed_status TEXT NOT NULL, content TEXT NOT NULL, provenance TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS work_review_reports (
+        review_id TEXT PRIMARY KEY NOT NULL, project_scope TEXT NOT NULL, task_id TEXT NOT NULL, session_id TEXT NOT NULL,
+        result TEXT NOT NULL CHECK (result IN ('pass','fail','needs_change')), content TEXT NOT NULL, provenance TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     None, # v0 -> v1 is base schema
     _migration_v2, # v1 -> v2
@@ -540,6 +558,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_v10, # v9 -> v10
     _migration_v11, # v10 -> v11
     _migration_v12, # v11 -> v12
+    _migration_v13, # v12 -> v13
 ]
 
 def get_current_version(conn: sqlite3.Connection) -> int:

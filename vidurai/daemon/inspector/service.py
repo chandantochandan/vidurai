@@ -263,3 +263,8 @@ class InspectorService:
     def get_active_drag_advisories(self, project_scope: str, task_id: Optional[str] = None) -> List[Dict[str, Any]]:
         from vidurai.daemon.drag_live import LiveDragService
         return LiveDragService(self.db).active_advisories(project_scope, task_id)
+
+    def get_task_work_monitoring(self, project_scope: str, task_id: str) -> Dict[str, Any]:
+        """ORCH-01 backend monitoring view; UI remains out of scope."""
+        from vidurai.daemon.workflow import WorkLifecycleService
+        return WorkLifecycleService(self.db).monitoring_view(project_scope, task_id)
