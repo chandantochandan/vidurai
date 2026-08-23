@@ -59,3 +59,14 @@ class WorkLifecycleService:
         scope=self.orch.resolve_scope(project); h=self.live.get_task_health(scope,task_id); links=self._links(scope,task_id)
         with self.db.get_connection_for_reading() as c: report=c.execute('SELECT * FROM agent_work_reports WHERE project_scope=? AND task_id=? ORDER BY created_at DESC LIMIT 1',(scope,task_id)).fetchone(); review=c.execute('SELECT * FROM work_review_reports WHERE project_scope=? AND task_id=? ORDER BY created_at DESC LIMIT 1',(scope,task_id)).fetchone()
         return {'task_id':task_id,'task_health':h,'meaningful_evidence':[x['link_id'] for x in links if x['material_change']],'completion_claim':dict(report) if report else None,'review_state':dict(review) if review else None,'active_drag_advisories':self.live.active_advisories(scope,task_id)}
+    def assignment(self, client_id: str, project: str, role: str) -> Dict[str,Any]:
+        scope=self.orch.resolve_scope(project); task=self.orch.get_current_task(scope)
+        if task.get('status')=='no_approved_task': return {'status':'no_approved_task','project':scope}
+        if role != task['requested_role'] and role != 'senior_engineering_reviewer': return {'status':'wrong_role','project':scope}
+        with self.db.get_connection_for_reading() as c: row=c.execute("SELECT * FROM agent_sessions WHERE client_id=? AND project_scope=? AND role=? AND session_state!='closed' ORDER BY last_seen DESC LIMIT 1",(client_id,scope,role)).fetchone()
+        session=dict(row) if row else None
+        return {'status':'assigned','project':scope,'task':task,'role':role,'session':session,'task_health':self.live.get_task_health(scope,task['task_id']),'state_delta':self.orch.get_current_state(scope)}
+    def pending_handoffs(self, project: str, role: str) -> List[Dict[str,Any]]:
+        scope=self.orch.resolve_scope(project)
+        with self.db.get_connection_for_reading() as c: rows=c.execute("SELECT handoff_id,handoff_type,task_id,content_hash,created_at FROM handoff_capsules WHERE project_scope=? AND to_role=? AND status='ready' ORDER BY created_at",(scope,role)).fetchall()
+        return [dict(x) for x in rows]

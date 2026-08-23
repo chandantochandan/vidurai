@@ -17,6 +17,7 @@ class Permission(str, Enum):
     EVIDENCE_MUTATION = "evidence-mutation"
     ADMIN = "admin"
     REPORT_WORK = "report-work"
+    REPORT_REVIEW = "report-review"
 
 class ClientAuthenticator:
     """Manages MCP client credentials securely"""
