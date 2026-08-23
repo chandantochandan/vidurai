@@ -34,19 +34,35 @@ class WorkLifecycleService:
         if claim.get('claimed_commit') and not git:gaps.append('Claimed commit has no observed Git evidence.')
         content={'task':{'task_id':task['task_id'],'objective':task['objective'],'acceptance_criteria':task['acceptance_criteria']},'executor_session':session_id,'agent_claim':claim,'observed_evidence_refs':[x['link_id'] for x in links],'test_evidence':[x['metadata'] for x in tests],'git_evidence':[x['metadata'] for x in git],'evidence_gaps':gaps,'task_health':self.live.get_task_health(scope,task['task_id'])}
         handoff=self.orch.create_handoff('work_completion',scope,'senior_engineering_reviewer',content,provenance,task['task_id'],session_id)
-        self.live.observe(scope,'completion_claim',provenance,task_id=task['task_id'],session_id=session_id,evidence_refs=[report_id,handoff['handoff_id']],details={'evidence_gap':bool(gaps)})
-        return {'report_id':report_id,'handoff':handoff,'evidence_gaps':gaps}
+        reviewer_content = self.reviewer_capsule(handoff['handoff_id'])
+        reviewer_content['completion_handoff_id'] = handoff['handoff_id']
+        reviewer_content['human_acceptance'] = 'pending'
+        reviewer_handoff = self.orch.create_handoff('review',scope,'senior_engineering_reviewer',reviewer_content,provenance,task['task_id'],session_id)
+        self.db._enqueue("UPDATE agent_sessions SET session_state='awaiting_review', last_seen=CURRENT_TIMESTAMP WHERE session_id=?", (session_id,)).result()
+        self.live.observe(scope,'completion_claim',provenance,task_id=task['task_id'],session_id=session_id,evidence_refs=[report_id,handoff['handoff_id'],reviewer_handoff['handoff_id']],details={'evidence_gap':bool(gaps)})
+        return {'report_id':report_id,'handoff':handoff,'work_completion_handoff':handoff,'reviewer_handoff':reviewer_handoff,'evidence_gaps':gaps}
     def reviewer_capsule(self, handoff_id: str, reviewer_session_id: Optional[str]=None) -> Dict[str,Any]:
         h=self.orch.get_handoff(handoff_id)
         if not h or h['handoff_type']!='work_completion': raise ValueError('work completion handoff required')
         c=h['content']; return {'task':c['task'],'implementation_delta':c['observed_evidence_refs'],'claim_vs_observed':{'claim':c['agent_claim'],'gaps':c['evidence_gaps']},'tests':c['test_evidence'],'task_health':c['task_health'],'do_not_reopen_without_evidence':True,'baseline_delta_only':bool(reviewer_session_id and self.orch.get_session(reviewer_session_id))}
-    def submit_review(self, session_id: str, completion_handoff_id: str, review: Dict[str,Any], provenance: str) -> Dict[str,Any]:
-        s=self.orch.get_session(session_id); h=self.orch.get_handoff(completion_handoff_id)
-        if not s or not h: raise ValueError('reviewer session and completion handoff required')
+    def submit_review(self, session_id: str, reviewer_handoff_id: str, review: Dict[str,Any], provenance: str) -> Dict[str,Any]:
+        s=self.orch.get_session(session_id); h=self.orch.get_handoff(reviewer_handoff_id)
+        if not s or not h or h['handoff_type'] != 'review' or not h['content'].get('completion_handoff_id'):
+            raise ValueError('reviewer session and active reviewer handoff required')
+        if h['status'] not in {'ready','acknowledged'}: raise ValueError('reviewer handoff is stale or already consumed')
+        completion_handoff_id = h['content']['completion_handoff_id']
+        completion = self.orch.get_handoff(completion_handoff_id)
+        if not completion or completion['handoff_type'] != 'work_completion': raise ValueError('source completion handoff required')
         rid=str(uuid.uuid4()); scope=h['project_scope']; task_id=h['task_id']; result=review.get('result','needs_change')
         self.db._enqueue('INSERT INTO work_review_reports(review_id,project_scope,task_id,session_id,result,content,provenance) VALUES (?,?,?,?,?,?,?)',(rid,scope,task_id,session_id,result,json.dumps(review,sort_keys=True),provenance)).result()
-        self.live.observe(scope,'review',provenance,task_id=task_id,session_id=session_id,evidence_refs=[rid,completion_handoff_id],details={'review_key':completion_handoff_id,'new_evidence':bool(review.get('evidence_refs')),'acceptance_criteria_passed':result=='pass'})
-        return self.orch.create_handoff('review',scope,'founder',{'completion_handoff_id':completion_handoff_id,'review_result':review,'human_acceptance':'pending'},provenance,task_id,session_id)
+        self.live.observe(scope,'review',provenance,task_id=task_id,session_id=session_id,evidence_refs=[rid,reviewer_handoff_id,completion_handoff_id],details={'review_key':reviewer_handoff_id,'new_evidence':bool(review.get('evidence_refs')),'acceptance_criteria_passed':result=='pass'})
+        result_handoff = self.orch.create_handoff('review',scope,'founder',{'completion_handoff_id':completion_handoff_id,'reviewer_handoff_id':reviewer_handoff_id,'review_report_id':rid,'review_result':review,'human_acceptance':'pending'},provenance,task_id,session_id)
+        self.db._enqueue_transaction([
+            ("UPDATE handoff_capsules SET status='archived', acknowledged_at=CURRENT_TIMESTAMP WHERE handoff_id=? AND status IN ('ready','acknowledged')", (reviewer_handoff_id,)),
+            ("UPDATE agent_sessions SET session_state='completed', last_handoff_consumed=?, last_seen=CURRENT_TIMESTAMP WHERE session_id=?", (reviewer_handoff_id, session_id)),
+        ]).result()
+        result_handoff['review_id'] = rid
+        return result_handoff
     def decision_delta(self, project: str, task_id: str, decision: Dict[str,Any], human_actor: str) -> Dict[str,Any]:
         if not human_actor: raise ValueError('human actor required')
         return self.orch.create_handoff('decision_delta',project,'implementation_executor',{'human_decision':decision,'authority':human_actor},'human decision',task_id)
@@ -57,16 +73,52 @@ class WorkLifecycleService:
         h=self.orch.get_handoff(row['handoff_id']); return self.orch.export_handoff_markdown(row['handoff_id']) if output_format=='markdown' else json.dumps(h,indent=2)
     def monitoring_view(self, project: str, task_id: str) -> Dict[str,Any]:
         scope=self.orch.resolve_scope(project); h=self.live.get_task_health(scope,task_id); links=self._links(scope,task_id)
-        with self.db.get_connection_for_reading() as c: report=c.execute('SELECT * FROM agent_work_reports WHERE project_scope=? AND task_id=? ORDER BY created_at DESC LIMIT 1',(scope,task_id)).fetchone(); review=c.execute('SELECT * FROM work_review_reports WHERE project_scope=? AND task_id=? ORDER BY created_at DESC LIMIT 1',(scope,task_id)).fetchone()
-        return {'task_id':task_id,'task_health':h,'meaningful_evidence':[x['link_id'] for x in links if x['material_change']],'completion_claim':dict(report) if report else None,'review_state':dict(review) if review else None,'active_drag_advisories':self.live.active_advisories(scope,task_id)}
+        with self.db.get_connection_for_reading() as c:
+            report=c.execute('SELECT * FROM agent_work_reports WHERE project_scope=? AND task_id=? ORDER BY created_at DESC LIMIT 1',(scope,task_id)).fetchone()
+            review=c.execute('SELECT * FROM work_review_reports WHERE project_scope=? AND task_id=? ORDER BY created_at DESC LIMIT 1',(scope,task_id)).fetchone()
+            executor=c.execute("SELECT * FROM agent_sessions WHERE project_scope=? AND task_id=? AND role='implementation_executor' ORDER BY started_at DESC LIMIT 1",(scope,task_id)).fetchone()
+            reviewer=c.execute("SELECT * FROM agent_sessions WHERE project_scope=? AND task_id=? AND role='senior_engineering_reviewer' ORDER BY started_at DESC LIMIT 1",(scope,task_id)).fetchone()
+            completion=c.execute("SELECT handoff_id FROM handoff_capsules WHERE project_scope=? AND task_id=? AND handoff_type='work_completion' ORDER BY created_at DESC LIMIT 1",(scope,task_id)).fetchone()
+            reviewer_capsule=c.execute("SELECT handoff_id FROM handoff_capsules WHERE project_scope=? AND task_id=? AND handoff_type='review' AND to_role='senior_engineering_reviewer' ORDER BY created_at DESC LIMIT 1",(scope,task_id)).fetchone()
+            review_capsule=c.execute("SELECT handoff_id FROM handoff_capsules WHERE project_scope=? AND task_id=? AND handoff_type='review' AND to_role='founder' ORDER BY created_at DESC LIMIT 1",(scope,task_id)).fetchone()
+        report_data=dict(report) if report else None
+        review_data=dict(review) if review else None
+        if report_data: report_data['content']=json.loads(report_data['content'])
+        if review_data: review_data['content']=json.loads(review_data['content'])
+        meaningful=[x for x in links if x['material_change']]
+        advisories=self.live.active_advisories(scope,task_id)
+        return {
+            'task':self.orch.get_task(task_id), 'task_id':task_id, 'task_health':h,
+            'executor_session':dict(executor) if executor else None,
+            'evidence_coverage':{'linked':len(links),'meaningful':len(meaningful),'source_types':sorted({x['source_type'] for x in links})},
+            'meaningful_evidence':[x['link_id'] for x in meaningful],
+            'completion_claim':report_data,
+            'work_completion_capsule':self.orch.get_handoff(completion['handoff_id']) if completion else None,
+            'reviewer_session':dict(reviewer) if reviewer else None,
+            'reviewer_capsule':self.orch.get_handoff(reviewer_capsule['handoff_id']) if reviewer_capsule else None,
+            'review_state':review_data,
+            'review_capsule':self.orch.get_handoff(review_capsule['handoff_id']) if review_capsule else None,
+            'active_drag_advisories':advisories,
+            'blockers':(h or {}).get('blockers',[]),
+            'latest_meaningful_delta':meaningful[-1] if meaningful else None,
+            'human_decision_required':bool(review_data),
+            'human_acceptance':'pending' if review_data else None,
+        }
     def assignment(self, client_id: str, project: str, role: str) -> Dict[str,Any]:
         scope=self.orch.resolve_scope(project); task=self.orch.get_current_task(scope)
         if task.get('status')=='no_approved_task': return {'status':'no_approved_task','project':scope}
         if role != task['requested_role'] and role != 'senior_engineering_reviewer': return {'status':'wrong_role','project':scope}
-        with self.db.get_connection_for_reading() as c: row=c.execute("SELECT * FROM agent_sessions WHERE client_id=? AND project_scope=? AND role=? AND session_state!='closed' ORDER BY last_seen DESC LIMIT 1",(client_id,scope,role)).fetchone()
-        session=dict(row) if row else None
-        return {'status':'assigned','project':scope,'task':task,'role':role,'session':session,'task_health':self.live.get_task_health(scope,task['task_id']),'state_delta':self.orch.get_current_state(scope)}
-    def pending_handoffs(self, project: str, role: str) -> List[Dict[str,Any]]:
+        with self.db.get_connection_for_reading() as c: row=c.execute("SELECT * FROM agent_sessions WHERE client_id=? AND project_scope=? AND role=? AND task_id=? AND session_state!='closed' ORDER BY last_seen DESC LIMIT 1",(client_id,scope,role,task['task_id'])).fetchone()
+        if not row: return {'status':'unauthorized','project':scope}
+        session=dict(row)
+        from vidurai.daemon.capsules.contract_service import ContractService
+        context=ContractService(self.db).compose_agent_context(scope,role,task=task,known_baseline_hash=session.get('known_baseline_hash')).to_dict()
+        delivery_mode='delta' if session.get('known_baseline_hash') else 'full'
+        return {'status':'assigned','project':scope,'task':task,'assignment_id':task['task_id'],'role':role,'session':session,'task_health':self.live.get_task_health(scope,task['task_id']),'context':context,'context_delivery':delivery_mode,'state_delta':context['recent_delta'] if delivery_mode=='delta' else context['current_accepted_state']}
+    def pending_handoffs(self, client_id: str, project: str, role: str) -> List[Dict[str,Any]]:
         scope=self.orch.resolve_scope(project)
-        with self.db.get_connection_for_reading() as c: rows=c.execute("SELECT handoff_id,handoff_type,task_id,content_hash,created_at FROM handoff_capsules WHERE project_scope=? AND to_role=? AND status='ready' ORDER BY created_at",(scope,role)).fetchall()
+        with self.db.get_connection_for_reading() as c:
+            session=c.execute("SELECT * FROM agent_sessions WHERE client_id=? AND project_scope=? AND role=? AND session_state!='closed' ORDER BY last_seen DESC LIMIT 1",(client_id,scope,role)).fetchone()
+            if not session: raise ValueError('no authorised session for project and role')
+            rows=c.execute("SELECT handoff_id,handoff_type,task_id,content_hash,created_at FROM handoff_capsules WHERE project_scope=? AND task_id=? AND to_role=? AND handoff_type='review' AND status='ready' ORDER BY created_at",(scope,session['task_id'],role)).fetchall()
         return [dict(x) for x in rows]

@@ -61,6 +61,20 @@ def test_context_refresh_and_legitimate_handoff_are_not_drag(setup):
     assert "context_repetition" not in {f["category"] for f in live.active_advisories("live", task["task_id"])}
 
 
+def test_assigned_reviewer_activity_is_not_task_role_mismatch(setup):
+    db, orchestration, live, task, _ = setup
+    reviewer = orchestration.start_session(
+        "reviewer-local", "codex-sol", "senior_engineering_reviewer", "live", task["task_id"]
+    )
+    live.observe(
+        "live", "review", "native reviewer result", task_id=task["task_id"],
+        session_id=reviewer["session_id"], details={"review_key": "completion-1", "new_evidence": True},
+    )
+    assert "task_role_mismatch" not in {
+        finding["category"] for finding in live.active_advisories("live", task["task_id"])
+    }
+
+
 def test_eta_blocker_persistence_restart_and_report(setup):
     db, _, live, task, session = setup
     live.observe("live", "execution_update", "estimate", task_id=task["task_id"], session_id=session["session_id"], details={"eta_hours": 1})

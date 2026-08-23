@@ -64,6 +64,43 @@ class MCPGateway:
         )
         return has_perm
 
+    def _owned_session(self, session_id: str, project_scope: str, role: Optional[str] = None):
+        """Return a caller-owned active session bound to the resolved project."""
+        from vidurai.daemon.orchestration import OrchestrationService
+        service = OrchestrationService(self._get_db())
+        scope = service.resolve_scope(project_scope)
+        session = service.get_session(session_id)
+        if not session or session["client_id"] != self.client_id:
+            return None
+        if session["project_scope"] != scope or session["session_state"] == "closed":
+            return None
+        if role and session["role"] != role:
+            return None
+        return session
+
+    def _handoff_access(self, project_scope: str, handoff_id: str):
+        """Bind operational handoff reads to this client's project/task session."""
+        from vidurai.daemon.orchestration import OrchestrationService
+        service = OrchestrationService(self._get_db())
+        scope = service.resolve_scope(project_scope)
+        handoff = service.get_handoff(handoff_id)
+        if not handoff or handoff["project_scope"] != scope:
+            return None
+        with self._get_db().get_connection_for_reading() as conn:
+            session = conn.execute(
+                """SELECT * FROM agent_sessions
+                   WHERE client_id=? AND project_scope=? AND task_id=?
+                     AND session_state!='closed'
+                   ORDER BY last_seen DESC LIMIT 1""",
+                (self.client_id, scope, handoff["task_id"]),
+            ).fetchone()
+        if not session:
+            return None
+        session = dict(session)
+        if session["role"] != handoff["to_role"] and session["session_id"] != handoff["from_session_id"]:
+            return None
+        return handoff
+
     async def list_tools(self, ctx, params: types.PaginatedRequestParams | None = None) -> types.ListToolsResult:
         if not self._check_auth_active():
             raise RuntimeError("Authentication revoked during active session")
@@ -246,7 +283,7 @@ class MCPGateway:
             types.Tool(name="get_my_assignment", description="Get this client's governed assignment and bounded delta.", inputSchema={"type":"object","properties":{"project_path":{"type":"string"},"role":{"type":"string"}},"required":["project_path","role"]}),
             types.Tool(name="get_pending_handoffs", description="Get pending handoffs for an assigned role.", inputSchema={"type":"object","properties":{"project_path":{"type":"string"},"role":{"type":"string"}},"required":["project_path","role"]}),
             types.Tool(name="submit_review_report", description="Submit a reviewer result for a ready Work Completion handoff.", inputSchema={"type":"object","properties":{"project_path":{"type":"string"},"session_id":{"type":"string"},"handoff_id":{"type":"string"},"review":{"type":"object"}},"required":["project_path","session_id","handoff_id","review"]}),
-            types.Tool(name="acknowledge_handoff", description="Record delivery of a handoff to a registered session; requires memory-mutation and is not approval or comprehension.", inputSchema={"type": "object", "properties": {"project_path": {"type": "string"}, "handoff_id": {"type": "string"}, "session_id": {"type": "string"}}, "required": ["project_path", "handoff_id", "session_id"]}),
+            types.Tool(name="acknowledge_handoff", description="Record delivery of an assigned handoff; report-work/report-review may acknowledge only their own role-bound handoff.", inputSchema={"type": "object", "properties": {"project_path": {"type": "string"}, "handoff_id": {"type": "string"}, "session_id": {"type": "string"}}, "required": ["project_path", "handoff_id", "session_id"]}),
         ])
         return types.ListToolsResult(tools=tools)
 
@@ -312,15 +349,17 @@ class MCPGateway:
                 from vidurai.daemon.orchestration import OrchestrationService
                 if not self._verify_permission(Permission.READ_ONLY, project_path, name):
                     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
-                session = OrchestrationService(self._get_db()).get_session(args.get("session_id", ""))
+                session = self._owned_session(args.get("session_id", ""), project_path)
                 return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(session or {"status": "not_found"}))])
 
             elif name == "get_handoff":
                 from vidurai.daemon.orchestration import OrchestrationService
                 if not self._verify_permission(Permission.READ_ONLY, project_path, name):
                     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
-                handoff = OrchestrationService(self._get_db()).get_handoff(args.get("handoff_id", ""))
-                return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(handoff or {"status": "not_found"}))])
+                handoff = self._handoff_access(project_path, args.get("handoff_id", ""))
+                if not handoff:
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: handoff is not assigned to this client session.")])
+                return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(handoff))])
 
             elif name == "get_project_drag_findings":
                 from vidurai.daemon.project_drag import ProjectDragService
@@ -352,34 +391,48 @@ class MCPGateway:
 
             elif name == "submit_work_report":
                 from vidurai.daemon.workflow import WorkLifecycleService
-                from vidurai.daemon.orchestration import OrchestrationService
                 if not self._verify_permission(Permission.REPORT_WORK, project_path, name):
                     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
-                session = OrchestrationService(self._get_db()).get_session(args.get("session_id", ""))
-                if not session or session["client_id"] != self.client_id:
-                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: report-work is limited to the caller's own session.")])
+                session = self._owned_session(args.get("session_id", ""), project_path, "implementation_executor")
+                if not session or not session.get("task_id"):
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: report-work is limited to the caller's own project task session.")])
                 report = WorkLifecycleService(self._get_db()).submit_completion(args["session_id"], args["claim"], "MCP report-work: " + self.client_id)
                 return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(report))])
 
             elif name in {'get_my_assignment','get_pending_handoffs'}:
                 from vidurai.daemon.workflow import WorkLifecycleService
                 if not self._verify_permission(Permission.READ_ONLY, project_path, name): return types.CallToolResult(is_error=True,content=[types.TextContent(type='text',text='Error: Permission denied.')])
-                service=WorkLifecycleService(self._get_db()); result=service.assignment(self.client_id,project_path,args['role']) if name=='get_my_assignment' else service.pending_handoffs(project_path,args['role'])
+                service=WorkLifecycleService(self._get_db())
+                try:
+                    result=service.assignment(self.client_id,project_path,args['role']) if name=='get_my_assignment' else service.pending_handoffs(self.client_id,project_path,args['role'])
+                except ValueError:
+                    return types.CallToolResult(is_error=True,content=[types.TextContent(type='text',text='Error: no authorised session for project and role.')])
+                if isinstance(result, dict) and result.get('status') in {'wrong_role','unauthorized'}:
+                    return types.CallToolResult(is_error=True,content=[types.TextContent(type='text',text='Error: assignment is not authorised for this client, project, and role.')])
                 return types.CallToolResult(is_error=False,content=[types.TextContent(type='text',text=json.dumps(result))])
             elif name == 'submit_review_report':
                 from vidurai.daemon.workflow import WorkLifecycleService
                 from vidurai.daemon.orchestration import OrchestrationService
                 if not self._verify_permission(Permission.REPORT_REVIEW, project_path, name): return types.CallToolResult(is_error=True,content=[types.TextContent(type='text',text='Error: Permission denied.')])
-                s=OrchestrationService(self._get_db()).get_session(args['session_id']); h=OrchestrationService(self._get_db()).get_handoff(args['handoff_id'])
-                if not s or s['client_id'] != self.client_id or s['role'] != 'senior_engineering_reviewer' or s['project_scope'] != project_path or not h or h['project_scope'] != project_path or h['status'] != 'ready' or h['to_role'] != 'senior_engineering_reviewer': return types.CallToolResult(is_error=True,content=[types.TextContent(type='text',text='Error: invalid reviewer session, project, or handoff.')])
+                s=self._owned_session(args['session_id'],project_path,'senior_engineering_reviewer'); h=OrchestrationService(self._get_db()).get_handoff(args['handoff_id'])
+                scope=OrchestrationService(self._get_db()).resolve_scope(project_path)
+                if not s or not h or h['project_scope'] != scope or h['task_id'] != s.get('task_id') or h['handoff_type'] != 'review' or not h['content'].get('completion_handoff_id') or h['status'] not in {'ready','acknowledged'} or h['to_role'] != 'senior_engineering_reviewer': return types.CallToolResult(is_error=True,content=[types.TextContent(type='text',text='Error: invalid reviewer session, project, task, or handoff.')])
                 if args['review'].get('result') not in {'pass','fail','needs_change'}: return types.CallToolResult(is_error=True,content=[types.TextContent(type='text',text='Error: invalid review result.')])
                 result=WorkLifecycleService(self._get_db()).submit_review(args['session_id'],args['handoff_id'],args['review'],'MCP report-review: '+self.client_id)
                 return types.CallToolResult(is_error=False,content=[types.TextContent(type='text',text=json.dumps(result))])
 
             elif name == "acknowledge_handoff":
                 from vidurai.daemon.orchestration import OrchestrationService
-                if not self._verify_permission(Permission.MEMORY_MUTATION, project_path, name):
+                session = self._owned_session(args.get("session_id", ""), project_path)
+                scoped = bool(session) and (
+                    (session["role"] == "implementation_executor" and self._verify_permission(Permission.REPORT_WORK, project_path, name))
+                    or (session["role"] == "senior_engineering_reviewer" and self._verify_permission(Permission.REPORT_REVIEW, project_path, name))
+                )
+                if not scoped and not self._verify_permission(Permission.MEMORY_MUTATION, project_path, name):
                     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
+                handoff = self._handoff_access(project_path, args.get("handoff_id", ""))
+                if not session or not handoff or handoff["task_id"] != session.get("task_id") or handoff["status"] != "ready":
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: handoff is not active and assigned to this session.")])
                 result = OrchestrationService(self._get_db()).acknowledge_handoff(args.get("handoff_id", ""), args.get("session_id", ""))
                 return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(result))])
 
@@ -638,6 +691,18 @@ class MCPGateway:
                 db = self._get_db()
                 service = ContractService(db)
                 ack = service.acknowledge_context(agent_id, self.client_id, project_path, baseline_hash, context_hash)
+                from vidurai.daemon.orchestration import OrchestrationService
+                scope = OrchestrationService(db).resolve_scope(project_path)
+                with db.get_connection_for_reading() as conn:
+                    row = conn.execute(
+                        """SELECT session_id FROM agent_sessions
+                           WHERE client_id=? AND agent_identity=? AND project_scope=?
+                             AND session_state!='closed'
+                           ORDER BY last_seen DESC LIMIT 1""",
+                        (self.client_id, agent_id, scope),
+                    ).fetchone()
+                if row:
+                    OrchestrationService(db).acknowledge_session(row["session_id"], baseline_hash, context_hash)
                 return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(ack.to_dict()))])
 
             elif name == "get_project_operating_contract":

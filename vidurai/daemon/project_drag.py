@@ -167,7 +167,15 @@ class ProjectDragService:
                 # their first context) are not executor activity for this task.
                 if event.get("session_id") and event.get("task_id") == task["task_id"]:
                     session = self.orchestration.get_session(event["session_id"])
-                    if session and session["role"] != task["requested_role"]:
+                    authorised_review = bool(
+                        session
+                        and session["role"] == "senior_engineering_reviewer"
+                        and (
+                            event["evidence_type"] == "review"
+                            or event["payload"].get("session_started") is True
+                        )
+                    )
+                    if session and session["role"] != task["requested_role"] and not authorised_review:
                         candidates.append(self._build(scope, task, "task_role_mismatch", "potential_drag", "high", .95, [event], "The session role does not match the approved task's requested role.", [], "Route the task to the approved role or obtain a human-approved reassignment.", "A founder may explicitly reassign the task."))
                         break
         if self.orchestration.get_current_task(scope).get("status") == "no_approved_task":
