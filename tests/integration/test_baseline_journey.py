@@ -22,6 +22,7 @@ class TestBaselineJourney:
         # Stage A - Isolated setup
         self.temp_dir = tempfile.mkdtemp(prefix="vidurai-wp00-baseline-")
         self.env = os.environ.copy()
+        self.env.pop("VIDURAI_HOME", None)
         self.env["HOME"] = self.temp_dir
         self.env["TMPDIR"] = self.temp_dir
         
@@ -289,4 +290,3 @@ class TestBaselineJourney:
         with urllib.request.urlopen(req) as response:
             res = json.loads(response.read().decode())
             assert res.get("count", 0) == 0
-
