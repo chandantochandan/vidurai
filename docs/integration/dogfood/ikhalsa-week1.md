@@ -122,3 +122,43 @@ Status: reviewed as `needs_change`; founder acceptance pending. No application s
 | Executor session remains `awaiting_review` after Sol completed review | Current review transition completes the reviewer session but has no distinct executor/founder-pending state | Record the actual lifecycle state and retain founder handoff as the source of truth | Add an explicit `awaiting_founder_acceptance` transition after review submission |
 
 Measured values: 1 founder approval action; 2 temporary agent client profiles; 4 temporary least-privilege grants; 1 full executor context delivery; 1 delta resume; 1 false-positive context-repetition event; 3 handoffs; 3 validation evidence records (2 static pass, 1 build blocked); 1 review; 2 unresolved decisions (JDK availability and founder/content acceptance boundary). No token/time saving was estimated.
+
+---
+
+# PILOT-02 — JDK unblock and final revalidation
+
+Status: all eight acceptance criteria are review-verified. Human acceptance, content/authenticity acceptance, and release authorization remain separate and pending.
+
+## Toolchain resolution
+
+- Initial Gradle failure was caused by `JAVA_HOME` being unset and the shell resolving `/usr/bin/java` without a usable Java Runtime.
+- An existing compatible runtime was then found at Android Studio's bundled JBR: `/Applications/Android Studio.app/Contents/jbr/Contents/Home`.
+- Runtime used: OpenJDK `21.0.10` (Android Studio JBR). The project remains configured for Gradle 8.11.1, AGP 8.10.0, and Java 17 source/target/JVM bytecode.
+- No JDK was installed. No global machine setting, Gradle project setting, or iKhalsa source file was changed. The only configuration was task-shell `JAVA_HOME` and `PATH`.
+- A sandbox-only permission issue initially prevented access to the existing Gradle wrapper lock in `~/.gradle`; the approved rerun used the same local cache and did not download or install tooling.
+
+## Existing task/session resume
+
+- The existing Terra session resumed natively as a delta with the same acknowledged baseline; no full baseline or founder re-explanation was added.
+- The session retained the previously observed `awaiting_review` lifecycle state. This remains a Vidurai lifecycle-model limitation, not an iKhalsa blocker.
+
+## Final validation
+
+- `./gradlew :app:assembleDebug`: passed using Android Studio JBR.
+- `./gradlew :app:testDebugUnitTest --rerun-tasks`: passed; 26 Gradle tasks executed, producing an actual JVM test result rather than relying on up-to-date status.
+- Kotlin compilation emitted three deprecation warnings (two `Icons.Filled.ArrowBack` uses and `LocalLifecycleOwner`); no concrete correctness or release-candidate defect was exposed, so no application change was made.
+- Final Git evidence confirms no changed files and no sacred-content asset modification.
+
+## Updated completion and review
+
+- Updated Work Completion Capsule: `0f3fb872-25cd-48c5-ab1f-3d020d95e056`.
+- Updated Reviewer Capsule: `c5290e93-2739-4f8f-9604-a3ef30632c39`.
+- Sol resumed natively with delta delivery and returned `pass` in report `9fd58dbc-5d88-4100-a705-0f6ab68b8ad0`.
+- Updated founder packet: `7fa2f12f-f8c7-4187-b88c-5a74f2f6dd81`. It contains the successful build/test evidence, no-code-change result, content boundary, and pending human acceptance; it does not authorize release.
+
+## DRAG and additional metrics
+
+- Task health remains `needs_attention` solely because three low-severity `context_repetition` advisories remain unresolved.
+- Two additional advisories occurred during the necessary JBR-unblock delta resume. They are the known pilot defect: DRAG treats an acknowledged unchanged baseline as repetition even when delivery is delta. No iKhalsa validation was delayed to change Vidurai.
+- Additional measured actions: 1 runtime discovery, 1 task-shell configuration, 1 native executor delta resume, 2 Gradle invocations, 3 governed evidence links, 1 updated completion, 1 updated Sol review, and 1 updated founder packet. No installation was required.
+- Future `vidurai init` candidate: discover Android Studio JBR, validate Gradle compatibility, and offer a shell-only launch command before reporting Java as missing.
