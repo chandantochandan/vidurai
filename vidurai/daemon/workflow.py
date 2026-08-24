@@ -15,8 +15,9 @@ class WorkLifecycleService:
         status='linked'; reason=None
         if not task_id or (session_id and not session) or (task_id and not self.orch.get_task(task_id)): status='quarantined'; reason='ambiguous task/session identity'
         link_id=str(uuid.uuid4()); self.db._enqueue('INSERT INTO work_evidence_links(link_id,project_scope,task_id,session_id,source_type,source_id,metadata,material_change,status,quarantine_reason,provenance) VALUES (?,?,?,?,?,?,?,?,?,?,?)',(link_id,scope,task_id,session_id,source_type,source_id,json.dumps(metadata,sort_keys=True),int(bool(metadata.get('material_change'))),status,reason,provenance)).result()
-        if status=='linked' and source_type=='test': self.live.observe(scope,'test_run',provenance,task_id=task_id,session_id=session_id,evidence_refs=[link_id,source_id],material_change=bool(metadata.get('material_change')),risk_tags=metadata.get('risk_tags',[]),details={'scope':metadata.get('test_type','focused'),'code_change':not not metadata.get('material_change'),'result':metadata.get('result')})
-        if status=='linked' and source_type in {'file_edit','git_commit','changed_files'}: self.live.observe(scope,'implementation_change',provenance,task_id=task_id,session_id=session_id,evidence_refs=[link_id,source_id],material_change=bool(metadata.get('material_change',True)),details=metadata)
+        criteria_refs=metadata.get('acceptance_criteria_refs',[])
+        if status=='linked' and source_type=='test': self.live.observe(scope,'test_run',provenance,task_id=task_id,session_id=session_id,evidence_refs=[link_id,source_id],material_change=bool(metadata.get('material_change')),risk_tags=metadata.get('risk_tags',[]),acceptance_criteria_refs=criteria_refs,details={'scope':metadata.get('test_type','focused'),'code_change':not not metadata.get('material_change'),'result':metadata.get('result')})
+        if status=='linked' and source_type in {'file_edit','git_commit','changed_files'}: self.live.observe(scope,'implementation_change',provenance,task_id=task_id,session_id=session_id,evidence_refs=[link_id,source_id],material_change=bool(metadata.get('material_change',True)),acceptance_criteria_refs=criteria_refs,details=metadata)
         return {'link_id':link_id,'status':status,'quarantine_reason':reason,'task_id':task_id}
     def _links(self, scope, task_id):
         with self.db.get_connection_for_reading() as c: rows=c.execute("SELECT * FROM work_evidence_links WHERE project_scope=? AND task_id=? AND status='linked' ORDER BY observed_at",(scope,task_id)).fetchall()
@@ -32,19 +33,22 @@ class WorkLifecycleService:
         gaps=[]
         if claim.get('claimed_tests') and not tests:gaps.append('Claimed tests have no observed test evidence.')
         if claim.get('claimed_commit') and not git:gaps.append('Claimed commit has no observed Git evidence.')
-        content={'task':{'task_id':task['task_id'],'objective':task['objective'],'acceptance_criteria':task['acceptance_criteria']},'executor_session':session_id,'agent_claim':claim,'observed_evidence_refs':[x['link_id'] for x in links],'test_evidence':[x['metadata'] for x in tests],'git_evidence':[x['metadata'] for x in git],'evidence_gaps':gaps,'task_health':self.live.get_task_health(scope,task['task_id'])}
+        criterion_evidence={criterion:sorted(x['link_id'] for x in links if criterion in x['metadata'].get('acceptance_criteria_refs',[])) for criterion in task['acceptance_criteria']}
+        criterion_evidence={criterion:refs for criterion,refs in criterion_evidence.items() if refs}
+        criteria_refs=sorted(criterion_evidence)
+        content={'task':{'task_id':task['task_id'],'objective':task['objective'],'acceptance_criteria':task['acceptance_criteria']},'executor_session':session_id,'agent_claim':claim,'observed_evidence_refs':[x['link_id'] for x in links],'test_evidence':[x['metadata'] for x in tests],'git_evidence':[x['metadata'] for x in git],'acceptance_criteria_evidence':criterion_evidence,'evidence_gaps':gaps,'task_health':self.live.get_task_health(scope,task['task_id'])}
         handoff=self.orch.create_handoff('work_completion',scope,'senior_engineering_reviewer',content,provenance,task['task_id'],session_id)
         reviewer_content = self.reviewer_capsule(handoff['handoff_id'])
         reviewer_content['completion_handoff_id'] = handoff['handoff_id']
         reviewer_content['human_acceptance'] = 'pending'
         reviewer_handoff = self.orch.create_handoff('review',scope,'senior_engineering_reviewer',reviewer_content,provenance,task['task_id'],session_id)
         self.db._enqueue("UPDATE agent_sessions SET session_state='awaiting_review', last_seen=CURRENT_TIMESTAMP WHERE session_id=?", (session_id,)).result()
-        self.live.observe(scope,'completion_claim',provenance,task_id=task['task_id'],session_id=session_id,evidence_refs=[report_id,handoff['handoff_id'],reviewer_handoff['handoff_id']],details={'evidence_gap':bool(gaps)})
+        self.live.observe(scope,'completion_claim',provenance,task_id=task['task_id'],session_id=session_id,evidence_refs=[report_id,handoff['handoff_id'],reviewer_handoff['handoff_id']],acceptance_criteria_refs=criteria_refs,details={'evidence_gap':bool(gaps)})
         return {'report_id':report_id,'handoff':handoff,'work_completion_handoff':handoff,'reviewer_handoff':reviewer_handoff,'evidence_gaps':gaps}
     def reviewer_capsule(self, handoff_id: str, reviewer_session_id: Optional[str]=None) -> Dict[str,Any]:
         h=self.orch.get_handoff(handoff_id)
         if not h or h['handoff_type']!='work_completion': raise ValueError('work completion handoff required')
-        c=h['content']; return {'task':c['task'],'implementation_delta':c['observed_evidence_refs'],'claim_vs_observed':{'claim':c['agent_claim'],'gaps':c['evidence_gaps']},'tests':c['test_evidence'],'task_health':c['task_health'],'do_not_reopen_without_evidence':True,'baseline_delta_only':bool(reviewer_session_id and self.orch.get_session(reviewer_session_id))}
+        c=h['content']; return {'task':c['task'],'implementation_delta':c['observed_evidence_refs'],'claim_vs_observed':{'claim':c['agent_claim'],'gaps':c['evidence_gaps']},'acceptance_criteria_evidence':c.get('acceptance_criteria_evidence',{}),'tests':c['test_evidence'],'task_health':c['task_health'],'do_not_reopen_without_evidence':True,'baseline_delta_only':bool(reviewer_session_id and self.orch.get_session(reviewer_session_id))}
     def submit_review(self, session_id: str, reviewer_handoff_id: str, review: Dict[str,Any], provenance: str) -> Dict[str,Any]:
         s=self.orch.get_session(session_id); h=self.orch.get_handoff(reviewer_handoff_id)
         if not s or not h or h['handoff_type'] != 'review' or not h['content'].get('completion_handoff_id'):
@@ -55,7 +59,9 @@ class WorkLifecycleService:
         if not completion or completion['handoff_type'] != 'work_completion': raise ValueError('source completion handoff required')
         rid=str(uuid.uuid4()); scope=h['project_scope']; task_id=h['task_id']; result=review.get('result','needs_change')
         self.db._enqueue('INSERT INTO work_review_reports(review_id,project_scope,task_id,session_id,result,content,provenance) VALUES (?,?,?,?,?,?,?)',(rid,scope,task_id,session_id,result,json.dumps(review,sort_keys=True),provenance)).result()
-        self.live.observe(scope,'review',provenance,task_id=task_id,session_id=session_id,evidence_refs=[rid,reviewer_handoff_id,completion_handoff_id],details={'review_key':reviewer_handoff_id,'new_evidence':bool(review.get('evidence_refs')),'acceptance_criteria_passed':result=='pass'})
+        task=self.orch.get_task(task_id)
+        criteria_refs=[criterion for criterion, verdict in review.get('acceptance_criteria_mapping',{}).items() if criterion in task.get('acceptance_criteria',[]) and ((isinstance(verdict,dict) and str(verdict.get('status','')).lower() in {'pass','passed','verified','review_verified'}) or (isinstance(verdict,str) and verdict.lower() in {'pass','passed','verified','review_verified'}))]
+        self.live.observe(scope,'review',provenance,task_id=task_id,session_id=session_id,evidence_refs=[rid,reviewer_handoff_id,completion_handoff_id],acceptance_criteria_refs=criteria_refs,details={'review_key':reviewer_handoff_id,'new_evidence':bool(review.get('evidence_refs')),'acceptance_criteria_passed':result=='pass'})
         result_handoff = self.orch.create_handoff('review',scope,'founder',{'completion_handoff_id':completion_handoff_id,'reviewer_handoff_id':reviewer_handoff_id,'review_report_id':rid,'review_result':review,'human_acceptance':'pending'},provenance,task_id,session_id)
         self.db._enqueue_transaction([
             ("UPDATE handoff_capsules SET status='archived', acknowledged_at=CURRENT_TIMESTAMP WHERE handoff_id=? AND status IN ('ready','acknowledged')", (reviewer_handoff_id,)),

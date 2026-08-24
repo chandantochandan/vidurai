@@ -12,6 +12,8 @@ from vidurai.storage.database import MemoryDatabase
 RISK_EXCEPTIONS = {"security", "authentication", "migration", "destructive_operation", "release_gate", "data_integrity", "shared_contract", "production_incident", "concrete_defect"}
 RESOLUTION_STATES = {"confirmed", "dismissed", "legitimate"}
 EVIDENCE_TYPES = {"test_run", "approval_request", "review", "scope_activity", "context_request", "execution_update", "capability_activity", "repository_activity", "contradiction_claim"}
+REVIEW_VERIFIED_VALUES = {"pass", "passed", "verified", "review_verified"}
+HUMAN_ACCEPTED_VALUES = {"accepted", "human_accepted"}
 
 
 def _now() -> str:
@@ -52,6 +54,98 @@ class ProjectDragService:
         return items
 
     @staticmethod
+    def _criterion_refs(value: Any, criteria: set[str]) -> List[str]:
+        if not isinstance(value, list):
+            return []
+        return sorted({item for item in value if isinstance(item, str) and item in criteria})
+
+    @staticmethod
+    def _mapped_criteria(mapping: Any, criteria: set[str], accepted_values: Optional[set[str]] = None) -> List[str]:
+        if not isinstance(mapping, dict):
+            return []
+        matched = []
+        for criterion, value in mapping.items():
+            if criterion not in criteria:
+                continue
+            if accepted_values is None:
+                if value not in (None, "", False):
+                    matched.append(criterion)
+                continue
+            status = value.get("status") if isinstance(value, dict) else value
+            if isinstance(status, str) and status.lower() in accepted_values:
+                matched.append(criterion)
+        return sorted(matched)
+
+    def acceptance_progress(self, project_scope: str, task_id: str) -> Dict[str, Any]:
+        """Derive criterion states from explicit governed evidence, never file activity alone."""
+        scope = self.orchestration.resolve_scope(project_scope)
+        task = self.orchestration.get_task(task_id)
+        if not task:
+            return {"total": 0, "evidenced": 0, "review_verified": 0, "human_accepted": 0, "not_started": 0, "unavailable": True, "criteria": []}
+        criteria_list = task.get("acceptance_criteria", [])
+        criteria = set(criteria_list)
+        states = {criterion: {"criterion": criterion, "state": "not_started", "evidence_refs": [], "review_refs": [], "human_acceptance_refs": []} for criterion in criteria_list}
+
+        def mark(criterion_refs: List[str], level: str, reference: str) -> None:
+            for criterion in criterion_refs:
+                item = states[criterion]
+                if level == "evidence_present":
+                    item["evidence_refs"].append(reference)
+                    if item["state"] == "not_started":
+                        item["state"] = "evidence_present"
+                elif level == "review_verified":
+                    item["review_refs"].append(reference)
+                    if item["state"] in {"not_started", "evidence_present"}:
+                        item["state"] = "review_verified"
+                elif level == "human_accepted":
+                    item["human_acceptance_refs"].append(reference)
+                    item["state"] = "human_accepted"
+
+        with self.db.get_connection_for_reading() as conn:
+            links = conn.execute("SELECT link_id, metadata FROM work_evidence_links WHERE project_scope=? AND task_id=? AND status='linked'", (scope, task_id)).fetchall()
+            observations = conn.execute("SELECT observation_id, acceptance_criteria_refs FROM project_drag_observations WHERE project_scope=? AND task_id=?", (scope, task_id)).fetchall()
+            completions = conn.execute("SELECT handoff_id, content FROM handoff_capsules WHERE project_scope=? AND task_id=? AND handoff_type='work_completion'", (scope, task_id)).fetchall()
+            reviews = conn.execute("SELECT review_id, result, content FROM work_review_reports WHERE project_scope=? AND task_id=?", (scope, task_id)).fetchall()
+            decisions = conn.execute("SELECT handoff_id, content FROM handoff_capsules WHERE project_scope=? AND task_id=? AND handoff_type='decision_delta'", (scope, task_id)).fetchall()
+
+        for row in links:
+            metadata = json.loads(row["metadata"])
+            mark(self._criterion_refs(metadata.get("acceptance_criteria_refs"), criteria), "evidence_present", row["link_id"])
+        for row in observations:
+            mark(self._criterion_refs(json.loads(row["acceptance_criteria_refs"]), criteria), "evidence_present", row["observation_id"])
+        for row in completions:
+            content = json.loads(row["content"])
+            for criterion, evidence_refs in content.get("acceptance_criteria_evidence", {}).items():
+                if criterion in criteria and isinstance(evidence_refs, list) and evidence_refs:
+                    mark([criterion], "evidence_present", row["handoff_id"])
+        for row in reviews:
+            if row["result"] != "pass":
+                continue
+            content = json.loads(row["content"])
+            mark(self._mapped_criteria(content.get("acceptance_criteria_mapping"), criteria, REVIEW_VERIFIED_VALUES), "review_verified", row["review_id"])
+        for row in decisions:
+            content = json.loads(row["content"])
+            decision = content.get("human_decision", content)
+            mapping = decision.get("acceptance_criteria_mapping", {}) if isinstance(decision, dict) else {}
+            mark(self._mapped_criteria(mapping, criteria, HUMAN_ACCEPTED_VALUES), "human_accepted", row["handoff_id"])
+
+        ordered = []
+        for criterion in criteria_list:
+            item = states[criterion]
+            for key in ("evidence_refs", "review_refs", "human_acceptance_refs"):
+                item[key] = sorted(set(item[key]))
+            ordered.append(item)
+        return {
+            "total": len(criteria_list),
+            "evidenced": sum(item["state"] != "not_started" for item in ordered),
+            "review_verified": sum(item["state"] in {"review_verified", "human_accepted"} for item in ordered),
+            "human_accepted": sum(item["state"] == "human_accepted" for item in ordered),
+            "not_started": sum(item["state"] == "not_started" for item in ordered),
+            "unavailable": not bool(criteria_list),
+            "criteria": ordered,
+        }
+
+    @staticmethod
     def _risks(events: List[Dict[str, Any]]) -> List[str]:
         result = set()
         for event in events:
@@ -60,12 +154,13 @@ class ProjectDragService:
         return sorted(result & RISK_EXCEPTIONS)
 
     def _build(self, scope: str, task: Optional[Dict[str, Any]], category: str, state: str, severity: str, confidence: float,
-               evidence: List[Dict[str, Any]], why: str, risks: List[str], path: str, residual: str) -> Dict[str, Any]:
+               evidence: List[Dict[str, Any]], why: str, risks: List[str], path: str, residual: str,
+               criteria_mapping: Optional[List[str]] = None) -> Dict[str, Any]:
         item = {"project": scope, "task_id": task.get("task_id") if task else None,
                 "session_id": evidence[-1].get("session_id") if evidence else None, "category": category,
                 "advisory_state": state, "severity": severity, "confidence": confidence,
                 "evidence_refs": [e.get("evidence_id", e.get("handoff_id")) for e in evidence],
-                "acceptance_criteria_mapping": task.get("acceptance_criteria", []) if task else [],
+                "acceptance_criteria_mapping": criteria_mapping if criteria_mapping is not None else (task.get("acceptance_criteria", []) if task else []),
                 "why_flagged": why, "legitimate_risk_exceptions_considered": risks,
                 "recommended_fastest_safe_path": path, "estimated_avoidable_effort": None,
                 "residual_risk": residual, "requires_human_decision": state in {"potential_drag", "needs_attention", "blocked"}}
@@ -116,10 +211,11 @@ class ProjectDragService:
         broad = [e for e in grouped["test_run"] if e["payload"].get("scope") == "broad"]
         if len(broad) >= 2:
             pair, risks = broad[-2:], self._risks(broad[-2:])
+            mapped = sorted({criterion for event in pair for criterion in event["payload"].get("acceptance_criteria_refs", []) if task and criterion in task.get("acceptance_criteria", [])})
             if risks:
-                candidates.append(self._build(scope, task, "risk_driven_validation", "legitimate_expansion", "info", .95, pair, "Repeated validation is supported by recorded high-risk work.", risks, "Retain validation targeted to the recorded risk.", "Human release review remains required."))
+                candidates.append(self._build(scope, task, "risk_driven_validation", "legitimate_expansion", "info", .95, pair, "Repeated validation is supported by recorded high-risk work.", risks, "Retain validation targeted to the recorded risk.", "Human release review remains required.", mapped))
             elif all(e["payload"].get("code_change") is False for e in pair):
-                candidates.append(self._build(scope, task, "repeated_validation", "potential_drag", "medium", .92, pair, "Two broad regressions were recorded without product-code change or a recognized risk exception.", [], "Keep one result; rerun only focused tests or record a changed risk.", "A hidden environment change could justify a human-directed rerun."))
+                candidates.append(self._build(scope, task, "repeated_validation", "potential_drag", "medium", .92, pair, "Two broad regressions were recorded without product-code change or a recognized risk exception.", [], "Keep one result; rerun only focused tests or record a changed risk.", "A hidden environment change could justify a human-directed rerun.", mapped))
 
         for event in grouped["approval_request"]:
             if event["payload"].get("already_authorised"):

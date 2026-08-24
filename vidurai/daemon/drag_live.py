@@ -57,7 +57,7 @@ class LiveDragService:
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (observation_id, scope, task_id, session_id, session.get("client_id") if session else None, session.get("role") if session else None,
              observation_type, json.dumps(refs), scope_delta, context_hash, baseline_hash, json.dumps(risks), json.dumps(criteria), int(material_change), provenance)).result()
-        payload = dict(details or {}); payload.update({"risk_tags": risks, "material_change": material_change})
+        payload = dict(details or {}); payload.update({"risk_tags": risks, "material_change": material_change, "acceptance_criteria_refs": criteria})
         if observation_type == "context_repeat": payload.update({"acknowledged_baseline": True, "baseline_hash": baseline_hash})
         if observation_type == "scope_change": payload.update({"outside_approved_scope": bool(scope_delta)})
         if observation_type in EVIDENCE_TYPE_MAP:
@@ -97,9 +97,7 @@ class LiveDragService:
         legitimate = [f for f in assessment["findings"] if f["advisory_state"] == "legitimate_expansion" or f["resolution_state"] == "legitimate"]
         blockers = [o for o in observations if o["observation_type"] == "blocker"]
         risk = sorted({tag for item in observations for tag in item["risk_tags"]})
-        covered = sorted({item for observation in observations for item in observation["acceptance_criteria_refs"]})
-        criteria = task.get("acceptance_criteria", [])
-        progress = {"total": len(criteria), "evidenced": len([x for x in criteria if x in covered]), "unavailable": not bool(criteria)}
+        progress = self.drag.acceptance_progress(scope, task_id)
         status = "blocked" if blockers else ("potential_drag" if any(f["advisory_state"] == "potential_drag" for f in active) else ("needs_attention" if active else ("legitimate_expansion" if legitimate else "on_track")))
         if status == "on_track" and any(o["observation_type"] == "approval_request" for o in observations): status = "awaiting_human_decision"
         recommendation = (active[0]["recommended_fastest_safe_path"] if active else ("Resolve the recorded blocker." if blockers else ("Continue targeted validation." if legitimate else "Continue within the approved task.")))
