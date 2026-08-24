@@ -229,8 +229,11 @@ Founder decisions required:
 
 ## DRAG and metrics
 
-- Task health after native assignment: `on_track`; 0/8 research criteria
-  evidenced before research handoff; no active findings or blockers.
+- Task health after native assignment was `on_track` with 0/8 criteria evidenced
+  before the research handoff. The explicit research evidence link
+  `b6f96573-e587-428a-9ae5-fa89696d6589` and governed health replay now show
+  8/8 `evidence_present`, 0/8 review-verified, and 0/8 human-accepted.
+  This is evidence progress only; no review or founder acceptance is implied.
 - Deterministic DRAG assessment: `on_track`, no findings.
 - Repeated-context findings: 0; the unchanged resume was correctly delivered as
   a delta.
