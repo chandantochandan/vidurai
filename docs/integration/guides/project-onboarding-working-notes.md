@@ -48,3 +48,17 @@ The validation deliberately did not grant any mutation, report-work, report-revi
 - Create role-bound read-only validation clients or run an equivalent internal check.
 - Export a portable capsule after explicit user selection of role.
 - Ensure every project-scoped read endpoint resolves registered aliases.
+
+## PILOT-02 demonstrated workflow examples
+
+### Approved task to executor assignment
+
+An explicitly founder-approved task was stored with bounded scope, eight acceptance criteria, explicit exclusions, and an implementation-executor role. Terra then received it through `get_my_assignment`, not a manually assembled project prompt. The first assignment was full; an acknowledged resume was delta.
+
+### Claim versus evidence
+
+The executor claimed a blocked completion, not a passing build: static flow/isolation/content evidence passed, while `./gradlew :app:assembleDebug` failed before Gradle started because Java was unavailable. The completion claim listed no changed files or commit, preserved unresolved content/authenticity boundaries, and produced no claim-vs-evidence gap.
+
+### Work Completion, Reviewer, DRAG, and founder packet
+
+The native chain was Work Completion Capsule → Reviewer Capsule → reviewer report → founder handoff. Sol returned `needs_change` because runtime validation was blocked. DRAG recorded one low-severity context-repetition false positive: a delta resume shared the acknowledged baseline. The founder packet requests only a JDK/toolchain decision and later revalidation; it does not imply content or release approval.

@@ -75,3 +75,49 @@ Measured integration actions:
 ## J. Next
 
 The first real iKhalsa development task still requires explicit founder approval. `current_task` is intentionally `no_approved_task`.
+
+---
+
+# PILOT-02 — real executor/reviewer journey
+
+Status: reviewed as `needs_change`; founder acceptance pending. No application source, asset, signing, release, merge, or push change was made.
+
+## Task onboarding
+
+- Founder action: one explicit PILOT-02 brief approved the bounded P0.5 task. Vidurai recorded task `b6267738-77f7-43d7-a0cb-6ec95ed207a3` as approved.
+- Terra client/session: `codex-terra-ikhalsa-pilot-02` / `97529d13-92ef-450e-ad0e-58e8d4fcea23`.
+- Terra obtained the assignment natively from Vidurai. First delivery was a full baseline; no manual project-context supplement was provided.
+- A necessary resume after acknowledgement delivered a delta. No generic project explanation was copied to the executor.
+
+## Executor experience and evidence
+
+- Repository areas applicable from source/test evidence: catalogue/navigation, Paath reading and bundled/offline JSON content, favourites/progress persistence, reminders/startup receivers, Hukamnama, and Kirtan configuration/playback.
+- Static flow audit recorded those areas as present in repository/test evidence. It does not claim device/JVM runtime execution.
+- Isolation/content audit passed: package/application ID is `org.ikhalsa.reader`; no Ritavaani reference was found in tracked source/configuration; 12 JSON assets parsed; 10 Paath assets had unique IDs and per-asset line IDs; no blank Gurmukhi line was found; sacred assets were unchanged in Git.
+- The only broad build checkpoint, `./gradlew :app:assembleDebug`, was blocked before Gradle started because no Java Runtime/JDK was available in the shell. This is an environment blocker, not a repository code defect.
+- No concrete application defect was found within the evidence available. No code was changed, so no commit was created.
+
+## Handoff and review
+
+- Work Completion Capsule: `bb1e8119-5156-4d4c-b1ca-5f7b21eb3c7b`.
+- Reviewer Capsule: `4ad3c6ab-21b9-4f92-b5fc-2e443c05a8a3`.
+- Sol client/session: `codex-sol-ikhalsa-pilot-02` / `83ed2b5f-63cd-47a7-9061-88d64ddb5715`.
+- Sol retrieved the reviewer capsule natively. Founder manually transported no context between executor and reviewer.
+- Review report `137b2200-0fa4-4e32-b2e5-b27a03b168d1` returned `needs_change`: isolation, content-boundary, static flow evidence, no-change scope, and capsule separation were sufficient; build/JVM-focused/final validation remain blocked by the missing JDK.
+- The founder packet is handoff `96265fec-7670-464a-977e-ae87522a8d06`. It is sufficient to decide whether to provision/configure a compatible JDK and resume validation; it does not request release authorization.
+
+## DRAG
+
+- Actual task health: `needs_attention`, scope adherence `within_recorded_scope`, current risks `data_integrity` and `release_gate`.
+- One low-severity `context_repetition` advisory was produced. It is a false positive for this journey: the second executor retrieval was an acknowledged baseline/delta resume, not a request for a second full context. The detector currently keys on the stable baseline without recognizing delta delivery.
+- No findings were seeded. No repeated full validation, redundant review, scope expansion, architecture reopening, excessive handoff, approval loop, or capability drift was observed.
+
+## Friction and metrics
+
+| Friction | Cause | Workaround | Future automation candidate |
+| --- | --- | --- | --- |
+| Build cannot start | No JDK available to the shell | Stop after one evidenced broad checkpoint; do not install toolchains without authority | Preflight `vidurai init` toolchain check with a non-mutating remediation report |
+| Delta flagged as repetition | DRAG uses baseline identity even when delivery is delta | Record it as false positive; do not re-request context | Include delivery mode in context-repetition detection |
+| Static evidence cannot replace runtime validation | JDK blocker prevents Gradle/JUnit execution | State the boundary in completion/review rather than overclaiming | Surface an acceptance-progress blocker automatically |
+
+Measured values: 1 founder approval action; 2 temporary agent client profiles; 4 temporary least-privilege grants; 1 full executor context delivery; 1 delta resume; 1 false-positive context-repetition event; 3 handoffs; 3 validation evidence records (2 static pass, 1 build blocked); 1 review; 2 unresolved decisions (JDK availability and founder/content acceptance boundary). No token/time saving was estimated.

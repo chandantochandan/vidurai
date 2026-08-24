@@ -40,3 +40,16 @@ Project Identity
 ```
 
 The mapping does not create authority. It carries explicit founder decisions and labels remaining matters as unresolved.
+
+## Approved-task execution example
+
+```text
+Founder-approved task
+  -> native executor assignment (full baseline)
+  -> focused repository evidence + one broad build checkpoint
+  -> evidence-backed blocked completion when JDK is unavailable
+  -> native reviewer capsule and needs_change review
+  -> founder packet: provision/configure JDK, then rerun validation
+```
+
+The example deliberately does not turn a static audit into a runtime pass and does not imply release authorization.
