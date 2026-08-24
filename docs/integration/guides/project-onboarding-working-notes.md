@@ -1,4 +1,4 @@
-# Project onboarding working notes — iKhalsa PILOT-01
+# Project onboarding working notes — iKhalsa PILOT-01 and Ṛtavāṇī PILOT-03
 
 This is a raw implementation record, not a reusable public guide.
 
@@ -66,3 +66,72 @@ The executor claimed a blocked completion, not a passing build: static flow/isol
 ### Work Completion, Reviewer, DRAG, and founder packet
 
 The native chain was Work Completion Capsule → Reviewer Capsule → reviewer report → founder handoff. Sol returned `needs_change` because runtime validation was blocked. DRAG recorded one low-severity context-repetition false positive: a delta resume shared the acknowledged baseline. The founder packet requests only a JDK/toolchain decision and later revalidation; it does not imply content or release approval.
+
+---
+
+## PILOT-03: Ṛtavāṇī re-onboarding working notes
+
+### Verified inputs
+
+| Item | Verified value |
+| --- | --- |
+| Canonical scope | `ritavaani` |
+| Canonical repository | `/Users/chandan/Developer/ऋतवाणी` |
+| Remote | `https://github.com/chandantochandan/ritavaani.git` |
+| Branch / HEAD | `master` / `ade6afb9f331f1467a6e7a2b6c6a3c9510dda2f9` |
+| Android application ID | `com.ritavaani.app` |
+| Public repository-visible app name | `Vedarth` |
+| Project Operating Contract | v7 |
+| Current Accepted State | v2 |
+
+### Reuse and change rules demonstrated
+
+1. Start by reading existing first-class contract/state and role contexts; do
+   not recreate a project because a new pilot begins.
+2. Resolve both the symbolic scope and actual canonical root through the native
+   client before registering an alias. Do not preserve spelling guesses.
+3. Retain existing founder-confirmed content/release/task boundaries. Repository
+   inspection can add explicitly labelled implementation observations only.
+4. Supersede a contract only for an evidenced gap. PILOT-03 v7 surfaced
+   existing mission/public identity to research context and recorded that the
+   old absolute-path issue had been resolved by PILOT-FIX-01.
+5. Use a Current Accepted State version only for operational state. PILOT-03 v2
+   adds mission and labelled repository observation without asserting founder
+   implementation acceptance.
+6. Do not create a task, session, handoff, review, merge, push, or release for
+   an onboarding-only validation.
+
+### Comparative onboarding matrix
+
+| Step | iKhalsa result | Ṛtavāṇī result | Universal? | Automatable? | Founder decision? | Security sensitive? | Public standard candidate? |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Repository discovery | Git/Android identity captured | Git/Android identity captured | Yes | SAFE TO AUTO-DETECT | No | No | Yes |
+| Identity | Canonical `ikhalsa` retained | Canonical `ritavaani` retained | Yes | AUTO-DETECT + HUMAN CONFIRM | Yes | No | Yes |
+| Aliases | Registered and tested | Existing mapping verified; none added | Yes | AUTO-DETECT + HUMAN CONFIRM | No | No | Yes |
+| Project contract | Minimal contract enriched | v6 reused; v7 bounded update | Yes | AUTO-DETECT + HUMAN CONFIRM | Yes | Yes | Yes |
+| Current Accepted State | v1 created | v1 reused; v2 labelled update | Yes | AUTO-DETECT + HUMAN CONFIRM | Yes | Yes | Yes |
+| Agent roles | Generic least-privilege roles used | Same roles/context boundaries used | Yes | SAFE TO AUTO-DETECT | No | Yes | Yes |
+| MCP client | Temporary read-only validation clients | Existing read-only `codex-local` validated | Yes | AUTO-DETECT + HUMAN CONFIRM | No | Yes | Yes |
+| Baseline / delta | Full then unchanged delta | Full then unchanged delta | Yes | SAFE TO AUTO-DETECT | No | No | Yes |
+| Portable export | Research Markdown generated | Research Markdown generated | Yes | AUTO-DETECT + HUMAN CONFIRM | No | No | Yes |
+| JDK/toolchain discovery | Android Studio JBR later located | Same JBR observed | Yes | SAFE TO AUTO-DETECT | No | No | Yes |
+| Task creation | Explicit founder PILOT-02 decision required | No approved task exists | Yes | MUST REMAIN HUMAN DECISION | Yes | Yes | Yes |
+| Handoff | Native execution/review chain exercised | Not instantiated without a task | Yes | AUTO-DETECT + HUMAN CONFIRM | No | Yes | Yes |
+| Human acceptance | Founder decision separate from review | Not applicable; no task | Yes | MUST REMAIN HUMAN DECISION | Yes | Yes | Yes |
+
+### Future `vidurai init` candidates
+
+| Candidate | Classification | Boundary |
+| --- | --- | --- |
+| Git root, remote, branch, HEAD discovery | SAFE TO AUTO-DETECT | Present as evidence, not acceptance |
+| Android package/name and architecture inventory | SAFE TO AUTO-DETECT | Repository observation only |
+| Canonical root and aliases | AUTO-DETECT + HUMAN CONFIRM | Never create duplicate aliases from spelling guesses |
+| Project-contract skeleton | AUTO-DETECT + HUMAN CONFIRM | Founder/content/authority fields require confirmation |
+| Current-state skeleton | AUTO-DETECT + HUMAN CONFIRM | Repository activity cannot fill acceptance/release/task fields |
+| Role-contract availability / least privilege check | SAFE TO AUTO-DETECT | Do not grant permission automatically |
+| MCP connection and baseline/delta check | AUTO-DETECT + HUMAN CONFIRM | Use an existing authorised client; do not expose credentials |
+| Portable export | AUTO-DETECT + HUMAN CONFIRM | Role and destination remain user-selected |
+| Android Studio JBR/JDK discovery | SAFE TO AUTO-DETECT | Report only; no install/global configuration |
+| Task, handoff, and human acceptance | MUST REMAIN HUMAN DECISION | Explicit authority is required |
+
+PILOT-03 does not implement `vidurai init`.

@@ -10,4 +10,15 @@ The first external-project rollout was performed from Vidurai base `490d947f7f21
 - [Working onboarding notes](guides/project-onboarding-working-notes.md)
 - [Sanitized mapping example](examples/ikhalsa-project-mapping.md)
 
+## PILOT-03: Ṛtavāṇī
+
+This re-onboarding pilot reused existing governed Ṛtavāṇī records, verified
+symbolic/absolute identity resolution, completed a bounded contract/state
+completeness update, and validated native/portable context delivery without
+creating a development task.
+
+- [Week-1 onboarding record](dogfood/ritavaani-week1.md)
+- [Sanitized mapping example](examples/ritavaani-project-mapping.md)
+- [Comparative working notes](guides/project-onboarding-working-notes.md)
+
 The record intentionally separates repository observation, human acceptance, and merge/push/release authorization.
