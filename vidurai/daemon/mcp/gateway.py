@@ -713,7 +713,12 @@ class MCPGateway:
 
                 db = self._get_db()
                 service = ContractService(db)
-                contract = service.get_active_contract(ContractType.PROJECT, project_path)
+                # Project callers may use the canonical scope or a registered
+                # repository-path alias. Resolve before looking up the contract
+                # so both forms have the same governed identity.
+                from vidurai.daemon.orchestration import OrchestrationService
+                project_scope = OrchestrationService(db).resolve_scope(project_path)
+                contract = service.get_active_contract(ContractType.PROJECT, project_scope)
                 if not contract:
                     return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps({"status": "no_contract"}))])
                 ver = service.get_contract_version(contract.contract_id)
