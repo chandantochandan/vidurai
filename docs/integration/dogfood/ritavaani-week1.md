@@ -123,5 +123,121 @@ handoff, application change, merge, push, or release was created.
 
 ## J. Next
 
-Ṛtavāṇī is ready to enter the governed workflow only after a founder explicitly
-creates and approves a bounded task. `next_approved_task` remains null.
+At PILOT-03 closeout, Ṛtavāṇī was ready to enter the governed workflow only
+after a founder explicitly created and approved a bounded task; its
+`next_approved_task` remained null at that point.
+
+---
+
+# PILOT-04 — real multi-agent task, Phase A research closeout
+
+Status: research recommendation complete; Human Decision Packet pending founder
+decision. Implementation, Terra, Sol, human acceptance, merge, push, and release
+were not started.
+
+## Research task and native Luna delivery
+
+- Governed task: `06d84d8d-2aa4-4f37-a176-3c8507ef00c7`.
+- Task lifecycle: explicit research-only draft → founder-approved task. Its
+  constraints forbid implementation and canonical-content changes.
+- Luna-compatible client/session: existing read-only `codex-local` / agent
+  identity `codex-luna`; session `4e23fa55-8472-43d8-b67c-b82279264947`.
+- Native assignment delivered a full context capsule
+  `52d30aae-6702-464c-b798-4692d5b87c55` with baseline
+  `a2c388eee667137980b5e6d8a88f1692e8cf5b5131af5b73d7c6cbd8a6a61c2e` and
+  context hash `50b5093e28a838b9cfefa8d4555def394a82dded24cb3ee25ec687f974ba9ff9`.
+- Luna acknowledged the baseline through native MCP. The next assignment was
+  delivered as `delta` with no changes; no manual context-copy event occurred.
+- Context was sufficient: it supplied the product mission, accepted corpus,
+  integrity rules, current state, authority boundaries, and bounded research
+  task. No additional founder explanation was needed.
+
+## Research result
+
+The recommendation is exactly two texts and is not accepted product scope.
+
+### Recommended: Hanumān Cālīsā
+
+The repository trust record documents 43 reader units: two opening dohās, forty
+caupāīs, and one closing dohā. This is the strongest fit for seven meaningful
+days without inventing divisions. The proposed existing-unit groups are:
+
+| Day | Existing units |
+| --- | --- |
+| 1 | Opening dohās + caupāīs 01–05 |
+| 2 | Caupāīs 06–11 |
+| 3 | Caupāīs 12–17 |
+| 4 | Caupāīs 18–23 |
+| 5 | Caupāīs 24–29 |
+| 6 | Caupāīs 30–35 |
+| 7 | Caupāīs 36–40 + closing dohā |
+
+Each day would be existing text units → existing literal meaning/context → an
+optional restrained understanding question only if approved. Source lines that
+sound like devotional or benefit claims must not become product promises,
+health claims, or ritual instructions. Trust/rights/variant metadata remain
+pending or under review.
+
+### Recommended with explicit limitation: Asato Mā Sad Gamaya
+
+The accepted source unit `brihadaranyaka.kanva.1.3.28` contains three existing
+source lines and literal meanings. It can support seven days only by revisiting
+the same source unit with disclosed focus: whole unit, line 1, line 2, line 3,
+the three-line sequence, source-versus-familiar-recitation distinction, and a
+whole-unit reread. It must not be represented as seven newly divided canonical
+units. The corpus explicitly keeps the familiar Oṃ/śāntiḥ prayer layer separate
+from the source.
+
+### Alternatives considered
+
+- Gāyatrī Mantra: one accepted source verse/unit with an existing explanatory
+  meaning; high risk of artificial seven-day segmentation or repetition.
+- Mahāmṛtyuñjaya Mantra: one accepted source verse/unit; additionally, the trust
+  record records unresolved accent variants and rights under review, making it
+  the highest content-integrity risk for this first path.
+
+## Human Decision Packet
+
+- Packet handoff: `2ba33b1c-0ceb-42af-8c07-fb7c1f3c0c15`.
+- Handoff content hash: `7b297bbdb3592464a74c3a2b414de542ef9cc73f3d0813daa619e68388373140`.
+- Status: `ready`, to `founder`, explicitly `awaiting_founder_decision`.
+- It contains the two recommendations, seven-day structures, alternatives,
+  unresolved content matters, implementation implications, and exact decisions
+  required.
+- The storage handoff type is `decision_delta` for the founder-facing packet,
+  but its content explicitly says `decision_delta.status: not_generated`.
+  This is a pending decision request, not an implementation authorization.
+
+Founder decisions required:
+
+1. Approve or reject each recommended text.
+2. Approve the exact unit grouping/repetition model.
+3. Decide whether both paths or only one should be implemented now.
+4. Set additional content/UX constraints.
+5. Decide how literal devotional/benefit-language lines may be presented without
+   product claims or ritual prescription.
+
+## Execution, handoff, review, and acceptance state
+
+- Terra was not assigned; no implementation session, starting HEAD, changed
+  files, build, test, or Work Completion Capsule exists.
+- Sol was not assigned; no Reviewer Capsule or review report exists.
+- No founder Decision Delta for `implementation_executor` was generated because
+  the founder decision is pending.
+- No Human Acceptance Packet exists yet. Human acceptance remains separate from
+  any later review, merge, push, or release.
+
+## DRAG and metrics
+
+- Task health after native assignment: `on_track`; 0/8 research criteria
+  evidenced before research handoff; no active findings or blockers.
+- Deterministic DRAG assessment: `on_track`, no findings.
+- Repeated-context findings: 0; the unchanged resume was correctly delivered as
+  a delta.
+- Manual context-copy events: 0.
+- Agent handoffs: 1 founder-facing research packet; no Terra/Sol handoff.
+- Baseline/delta events: 1 full baseline, 1 acknowledgement, 1 unchanged delta.
+- Approval loops: 0; test/review loops: 0; implementation scope expansion: 0.
+- Founder interventions: 1 explicit research-phase approval; the content and
+  implementation decisions listed above remain pending.
+- No time or token savings are claimed.

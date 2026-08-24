@@ -135,3 +135,41 @@ The native chain was Work Completion Capsule → Reviewer Capsule → reviewer r
 | Task, handoff, and human acceptance | MUST REMAIN HUMAN DECISION | Explicit authority is required |
 
 PILOT-03 does not implement `vidurai init`.
+
+---
+
+## Comparative real-workflow record: LIVE-01, iKhalsa PILOT-02, Ṛtavāṇī PILOT-04
+
+| Dimension | LIVE-01 Vidurai | iKhalsa PILOT-02 | Ṛtavāṇī PILOT-04 Phase A |
+| --- | --- | --- | --- |
+| Agent roles | Terra executor → Sol reviewer | Terra executor → Sol reviewer | Luna-compatible research only; Terra/Sol pending |
+| Founder actions | Approved task and later human decision pending | Approved task, follow-up, then acceptance | Approved research phase; content/implementation decisions pending |
+| Native handoffs | Assignment, completion, reviewer capsule, review | Assignment, completion capsule, reviewer capsule, review | Native Luna assignment and founder-facing research packet |
+| Portable handoffs | Work/reviewer/founder capsules | Work/reviewer/founder capsules | No manual copy; packet is governed handoff, no portable report needed yet |
+| Decisions | Engineering scope and acceptance | JDK/follow-up and acceptance | Text selection, segmentation, both-path approval, content/UX constraints |
+| Evidence capture | Git/test/completion/review evidence | Static/build/test/review evidence | Corpus/trust metadata and recommendation handoff evidence |
+| Review | Sol review | Sol review | Not started; research is not engineering review |
+| DRAG | Live health/advisories during execution | Context-repetition false positive later fixed | Full→unchanged delta produced no finding; task `on_track` |
+| Acceptance | Human acceptance separate from review | Founder acceptance separate from review | Not applicable until founder decision and later implementation |
+| Manual context transport | 0 | 0 | 0 |
+| Setup friction | Regression/task-health lifecycle work | JDK and delta detector friction | No role-context gap; research packet evidence-type correction required |
+
+### Universal Vidurai integration pattern emerging
+
+1. Preserve project identity, operating contract, Current Accepted State, and
+   role-specific context as separate governed records.
+2. Create the narrowest explicit task and forbid unapproved downstream work.
+3. Deliver the first context natively, acknowledge its baseline, and resume by
+   delta rather than copying a prior report.
+4. Keep recommendation, founder decision, implementation claim, reviewer result,
+   and human acceptance as distinct facts.
+5. Reconcile evidence to acceptance criteria; use DRAG as an observation layer,
+   not as an approval authority.
+6. Keep content/religious authority and repository implementation evidence
+   separate, especially when the corpus itself contains devotional claims.
+
+PILOT-04 also exposed a current lifecycle limitation: there is no dedicated
+research-completion handoff type or role-scoped research report tool. The
+founder packet was therefore stored through the existing governed handoff path
+with explicit pending-decision fields; no implementation Decision Delta was
+created.
