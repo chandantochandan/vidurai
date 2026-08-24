@@ -62,16 +62,65 @@ class WorkLifecycleService:
         task=self.orch.get_task(task_id)
         criteria_refs=[criterion for criterion, verdict in review.get('acceptance_criteria_mapping',{}).items() if criterion in task.get('acceptance_criteria',[]) and ((isinstance(verdict,dict) and str(verdict.get('status','')).lower() in {'pass','passed','verified','review_verified'}) or (isinstance(verdict,str) and verdict.lower() in {'pass','passed','verified','review_verified'}))]
         self.live.observe(scope,'review',provenance,task_id=task_id,session_id=session_id,evidence_refs=[rid,reviewer_handoff_id,completion_handoff_id],acceptance_criteria_refs=criteria_refs,details={'review_key':reviewer_handoff_id,'new_evidence':bool(review.get('evidence_refs')),'acceptance_criteria_passed':result=='pass'})
-        result_handoff = self.orch.create_handoff('review',scope,'founder',{'completion_handoff_id':completion_handoff_id,'reviewer_handoff_id':reviewer_handoff_id,'review_report_id':rid,'review_result':review,'human_acceptance':'pending'},provenance,task_id,session_id)
+        outcome = {
+            'completion_handoff_id': completion_handoff_id,
+            'reviewer_handoff_id': reviewer_handoff_id,
+            'review_report_id': rid,
+            'review_result': review,
+        }
+        executor_session_id = completion.get('from_session_id')
+        if result == 'pass':
+            outcome['human_acceptance'] = 'pending'
+            result_handoff = self.orch.create_handoff('review',scope,'founder',outcome,provenance,task_id,session_id)
+            executor_state = 'awaiting_human_decision'
+        elif result == 'needs_change':
+            outcome['human_acceptance'] = 'not_requested'
+            outcome['next_state'] = 'change_required'
+            result_handoff = self.orch.create_handoff('review',scope,'implementation_executor',outcome,provenance,task_id,session_id)
+            executor_state = 'change_required'
+        else:  # fail: stop execution until the recorded failure is addressed.
+            outcome['human_acceptance'] = 'not_requested'
+            outcome['next_state'] = 'blocked'
+            result_handoff = self.orch.create_handoff('review',scope,'implementation_executor',outcome,provenance,task_id,session_id)
+            executor_state = 'blocked'
         self.db._enqueue_transaction([
             ("UPDATE handoff_capsules SET status='archived', acknowledged_at=CURRENT_TIMESTAMP WHERE handoff_id=? AND status IN ('ready','acknowledged')", (reviewer_handoff_id,)),
             ("UPDATE agent_sessions SET session_state='completed', last_handoff_consumed=?, last_seen=CURRENT_TIMESTAMP WHERE session_id=?", (reviewer_handoff_id, session_id)),
+            ("UPDATE agent_sessions SET session_state=?, last_seen=CURRENT_TIMESTAMP WHERE session_id=?", (executor_state, executor_session_id)),
         ]).result()
         result_handoff['review_id'] = rid
         return result_handoff
+    def replay_review_lifecycle(self, project: str, task_id: str, provenance: str = 'governed lifecycle replay') -> Dict[str,Any]:
+        """Re-derive the executor state from the latest immutable review report.
+
+        This repairs historical sessions created before the outcome transition
+        existed. It neither rewrites implementation evidence nor creates a new
+        review or human decision.
+        """
+        scope = self.orch.resolve_scope(project)
+        with self.db.get_connection_for_reading() as c:
+            review = c.execute("SELECT review_id, result FROM work_review_reports WHERE project_scope=? AND task_id=? ORDER BY created_at DESC, review_id DESC LIMIT 1", (scope, task_id)).fetchone()
+            executor = c.execute("SELECT session_id FROM agent_sessions WHERE project_scope=? AND task_id=? AND role='implementation_executor' ORDER BY started_at DESC, session_id DESC LIMIT 1", (scope, task_id)).fetchone()
+        if not review or not executor:
+            raise ValueError('a completed review and executor session are required for lifecycle replay')
+        state = {'pass': 'awaiting_human_decision', 'needs_change': 'change_required', 'fail': 'blocked'}.get(review['result'])
+        if not state:
+            raise ValueError('unsupported recorded review result')
+        self.db._enqueue("UPDATE agent_sessions SET session_state=?, last_seen=CURRENT_TIMESTAMP WHERE session_id=?", (state, executor['session_id'])).result()
+        self.live.refresh_health(scope, task_id, provenance)
+        return {'task_id': task_id, 'review_id': review['review_id'], 'review_result': review['result'], 'executor_session_id': executor['session_id'], 'executor_state': state}
     def decision_delta(self, project: str, task_id: str, decision: Dict[str,Any], human_actor: str) -> Dict[str,Any]:
         if not human_actor: raise ValueError('human actor required')
-        return self.orch.create_handoff('decision_delta',project,'implementation_executor',{'human_decision':decision,'authority':human_actor},'human decision',task_id)
+        handoff = self.orch.create_handoff('decision_delta',project,'implementation_executor',{'human_decision':decision,'authority':human_actor},'human decision',task_id)
+        verdict = str(decision.get('decision', decision.get('outcome', ''))).lower().replace('-', '_').replace(' ', '_')
+        if verdict in {'accepted', 'accept_with_follow_up', 'human_accepted'}:
+            scope = self.orch.resolve_scope(project)
+            self.db._enqueue_transaction([
+                ("UPDATE agent_sessions SET session_state='completed', last_seen=CURRENT_TIMESTAMP WHERE project_scope=? AND task_id=? AND role='implementation_executor' AND session_state='awaiting_human_decision'", (scope, task_id)),
+                ("UPDATE governed_tasks SET approval_state='completed', completed_at=CURRENT_TIMESTAMP WHERE task_id=? AND approval_state='approved'", (task_id,)),
+            ]).result()
+            self.live.refresh_health(scope, task_id, 'governed human decision')
+        return handoff
     def export_latest(self, project: str, audience: str, output_format='markdown') -> str:
         scope=self.orch.resolve_scope(project)
         with self.db.get_connection_for_reading() as c: row=c.execute('SELECT handoff_id FROM handoff_capsules WHERE project_scope=? AND to_role=? ORDER BY created_at DESC LIMIT 1',(scope,audience)).fetchone()
@@ -107,8 +156,8 @@ class WorkLifecycleService:
             'active_drag_advisories':advisories,
             'blockers':(h or {}).get('blockers',[]),
             'latest_meaningful_delta':meaningful[-1] if meaningful else None,
-            'human_decision_required':bool(review_data),
-            'human_acceptance':'pending' if review_data else None,
+            'human_decision_required':bool(review_data and review_data['result'] == 'pass'),
+            'human_acceptance':'pending' if review_data and review_data['result'] == 'pass' else ('not_requested' if review_data else None),
         }
     def assignment(self, client_id: str, project: str, role: str) -> Dict[str,Any]:
         scope=self.orch.resolve_scope(project); task=self.orch.get_current_task(scope)
@@ -120,6 +169,7 @@ class WorkLifecycleService:
         from vidurai.daemon.capsules.contract_service import ContractService
         context=ContractService(self.db).compose_agent_context(scope,role,task=task,known_baseline_hash=session.get('known_baseline_hash')).to_dict()
         delivery_mode='delta' if session.get('known_baseline_hash') else 'full'
+        self.live.observe(scope, 'context_delivery', 'native assignment delivery', task_id=task['task_id'], session_id=session['session_id'], baseline_hash=context['baseline_hash'], context_hash=context['context_hash'], details={'delivery_mode': delivery_mode, 'legitimate_delta': delivery_mode == 'delta'})
         return {'status':'assigned','project':scope,'task':task,'assignment_id':task['task_id'],'role':role,'session':session,'task_health':self.live.get_task_health(scope,task['task_id']),'context':context,'context_delivery':delivery_mode,'state_delta':context['recent_delta'] if delivery_mode=='delta' else context['current_accepted_state']}
     def pending_handoffs(self, client_id: str, project: str, role: str) -> List[Dict[str,Any]]:
         scope=self.orch.resolve_scope(project)

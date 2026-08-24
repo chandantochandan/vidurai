@@ -76,6 +76,24 @@ class ProjectDragService:
                 matched.append(criterion)
         return sorted(matched)
 
+    @staticmethod
+    def _is_unnecessary_context_repeat(payload: Dict[str, Any]) -> bool:
+        """A baseline identity alone is not evidence that stable context was resent."""
+        if not (payload.get("acknowledged_baseline") and payload.get("baseline_hash")):
+            return False
+        # A resumed session may legitimately receive an empty or changed delta
+        # against the acknowledged baseline.  These are precisely the compact
+        # delivery mode DRAG should encourage, not flag.
+        if payload.get("delivery_mode") in {"delta", "unchanged_delta"}:
+            return False
+        if payload.get("legitimate_delta") or payload.get("contains_only_legitimate_changes"):
+            return False
+        # Full delivery can be justified when the baseline is stale, the role
+        # changed, or a human/agent explicitly asked for a resend.
+        if any(payload.get(key) for key in ("stale_refresh", "role_changed", "explicit_resend", "human_requested", "valid_refresh_reason")):
+            return False
+        return True
+
     def acceptance_progress(self, project_scope: str, task_id: str) -> Dict[str, Any]:
         """Derive criterion states from explicit governed evidence, never file activity alone."""
         scope = self.orchestration.resolve_scope(project_scope)
@@ -245,7 +263,8 @@ class ProjectDragService:
         contexts: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
         for event in grouped["context_request"]:
             p = event["payload"]
-            if p.get("acknowledged_baseline") and p.get("baseline_hash"): contexts[str(p["baseline_hash"])].append(event)
+            if self._is_unnecessary_context_repeat(p):
+                contexts[str(p["baseline_hash"])].append(event)
         for duplicate in contexts.values():
             if len(duplicate) >= 2:
                 candidates.append(self._build(scope, task, "context_repetition", "needs_attention", "low", .88, duplicate[-2:], "Stable context was requested after the same baseline was acknowledged.", [], "Use delta context or cite the acknowledged baseline.", "A role or task change may require fresh context."))

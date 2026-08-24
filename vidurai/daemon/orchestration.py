@@ -130,9 +130,9 @@ class OrchestrationService:
 
     def acknowledge_session(self, session_id: str, baseline_hash: str, context_hash: str) -> Dict[str, Any]:
         self.db._enqueue("UPDATE agent_sessions SET known_baseline_hash=?, last_context_hash=?, session_state='context_ready', last_seen=CURRENT_TIMESTAMP WHERE session_id=?", (baseline_hash, context_hash, session_id)).result()
-        result = self.get_session(session_id) or {}
-        if result: self._observe_live(result["project_scope"], "context_delivery", "context baseline acknowledged", task_id=result.get("task_id"), session_id=session_id, baseline_hash=baseline_hash, context_hash=context_hash)
-        return result
+        # Acknowledgement is a receipt, not another delivery.  Delivery is
+        # observed by the assignment path with its full/delta semantics.
+        return self.get_session(session_id) or {}
 
     def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
         with self.db.get_connection_for_reading() as conn:

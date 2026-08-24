@@ -162,3 +162,33 @@ Status: all eight acceptance criteria are review-verified. Human acceptance, con
 - Two additional advisories occurred during the necessary JBR-unblock delta resume. They are the known pilot defect: DRAG treats an acknowledged unchanged baseline as repetition even when delivery is delta. No iKhalsa validation was delayed to change Vidurai.
 - Additional measured actions: 1 runtime discovery, 1 task-shell configuration, 1 native executor delta resume, 2 Gradle invocations, 3 governed evidence links, 1 updated completion, 1 updated Sol review, and 1 updated founder packet. No installation was required.
 - Future `vidurai init` candidate: discover Android Studio JBR, validate Gradle compatibility, and offer a shell-only launch command before reporting Java as missing.
+
+---
+
+# PILOT-FIX-01 — real-pilot resolution
+
+- Original false positive: three low-severity `context_repetition` advisories
+  treated Terra's acknowledged-baseline resumes as stable-context resends.
+- Root cause: DRAG keyed the advisory on the repeated baseline hash and did not
+  preserve the delivery mode. An unchanged or legitimate delta therefore looked
+  like a duplicate full context.
+- Fix: delivery now records full versus delta semantics. A same-session
+  acknowledged delta, including an unchanged delta, is not context repetition.
+  A duplicate full delivery remains detectable unless there is a recorded stale
+  refresh, role change, or explicit resend reason.
+- Lifecycle defect: a completed Sol review only completed Sol's session, leaving
+  Terra at `awaiting_review` even when a human decision was the next authority.
+- Fix: pass moves the executor to `awaiting_human_decision`; `needs_change`
+  returns it to `change_required`; fail blocks it. Review completion and human
+  acceptance remain separate governed facts.
+- Replay result for task `b6267738-77f7-43d7-a0cb-6ec95ed207a3`: the three
+  historical findings are retained and resolved through the governed
+  dismissal path as false positives. No active `context_repetition` advisory
+  remains; all eight criteria remain review-verified.
+- Founder decision recorded after that replay: `ACCEPT WITH FOLLOW-UP`. This is
+  human acceptance only; it does not authorise merge, push, release, or any
+  content-authenticity expansion.
+- JBR discovery remains a future onboarding automation candidate: inspect
+  Android Studio bundled JBR/JDK, `JAVA_HOME` compatibility, and the project
+  Gradle Java requirement before declaring Java unavailable. No `vidurai init`
+  automation is implemented here.

@@ -4,7 +4,7 @@ from typing import Callable, List, Tuple
 
 logger = logging.getLogger("vidurai.storage.migrations")
 
-TARGET_SCHEMA_VERSION = 13
+TARGET_SCHEMA_VERSION = 14
 
 class MigrationError(Exception):
     pass
@@ -545,6 +545,36 @@ def _migration_v13(conn: sqlite3.Connection):
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
 
 
+def _migration_v14(conn: sqlite3.Connection):
+    # v14: an executor can be awaiting a governed human decision or routed
+    # back for change after a review.  Rebuild the constrained SQLite table so
+    # existing session rows and their history remain intact.
+    # Keep dependent foreign-key declarations pointing at agent_sessions while
+    # the constrained table is rebuilt; they remain valid once it is recreated.
+    conn.execute("PRAGMA legacy_alter_table=ON")
+    conn.execute("ALTER TABLE agent_sessions RENAME TO agent_sessions_v13")
+    conn.execute("""CREATE TABLE agent_sessions (
+        session_id TEXT PRIMARY KEY NOT NULL,
+        client_id TEXT NOT NULL,
+        agent_identity TEXT NOT NULL,
+        role TEXT NOT NULL,
+        project_scope TEXT NOT NULL,
+        task_id TEXT,
+        known_baseline_hash TEXT,
+        last_context_hash TEXT,
+        last_handoff_consumed TEXT,
+        session_state TEXT NOT NULL CHECK (session_state IN ('new', 'context_ready', 'working', 'awaiting_review', 'awaiting_human_decision', 'change_required', 'blocked', 'completed', 'closed')),
+        started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        last_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(task_id) REFERENCES governed_tasks(task_id) ON DELETE SET NULL
+    )""")
+    conn.execute("""INSERT INTO agent_sessions(session_id, client_id, agent_identity, role, project_scope, task_id, known_baseline_hash, last_context_hash, last_handoff_consumed, session_state, started_at, last_seen)
+        SELECT session_id, client_id, agent_identity, role, project_scope, task_id, known_baseline_hash, last_context_hash, last_handoff_consumed, session_state, started_at, last_seen FROM agent_sessions_v13""")
+    conn.execute("DROP TABLE agent_sessions_v13")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_agent_sessions_lookup ON agent_sessions(client_id, agent_identity, project_scope)")
+    conn.execute("PRAGMA legacy_alter_table=OFF")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     None, # v0 -> v1 is base schema
     _migration_v2, # v1 -> v2
@@ -559,6 +589,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_v11, # v10 -> v11
     _migration_v12, # v11 -> v12
     _migration_v13, # v12 -> v13
+    _migration_v14, # v13 -> v14
 ]
 
 def get_current_version(conn: sqlite3.Connection) -> int:
@@ -594,6 +625,12 @@ def run_migrations(conn: sqlite3.Connection):
     # because some schema changes (like PRAGMA) might interfere, but ALTER TABLE
     # can be run inside a transaction in SQLite.
     
+    # SQLite cannot rebuild a referenced table while foreign-key rewrite is
+    # active. v14 preserves those references with legacy rename semantics, so
+    # disable enforcement before its transaction and restore it afterward.
+    rebuilding_sessions = current_version < 14 <= TARGET_SCHEMA_VERSION
+    if rebuilding_sessions:
+        conn.execute("PRAGMA foreign_keys=OFF")
     conn.execute("BEGIN EXCLUSIVE")
     try:
         # If fresh db, we still apply all migrations from 1 to latest.
@@ -611,9 +648,13 @@ def run_migrations(conn: sqlite3.Connection):
         # Update version in metadata
         conn.execute("INSERT OR REPLACE INTO metadata (key, value) VALUES ('schema_version', ?)", (str(TARGET_SCHEMA_VERSION),))
         conn.commit()
+        if rebuilding_sessions:
+            conn.execute("PRAGMA foreign_keys=ON")
         logger.info(f"Successfully migrated schema to v{TARGET_SCHEMA_VERSION}")
     except Exception as e:
         conn.rollback()
+        if rebuilding_sessions:
+            conn.execute("PRAGMA foreign_keys=ON")
         logger.error(f"Migration failed at version {current_version}->{TARGET_SCHEMA_VERSION}: {e}")
         raise MigrationError(f"Database migration failed: {e}")
 

@@ -16,7 +16,7 @@ OBSERVATION_TYPES = {
 CHECKPOINTS = OBSERVATION_TYPES
 EVIDENCE_TYPE_MAP = {
     "test_run": "test_run", "review": "review", "approval_request": "approval_request",
-    "scope_change": "scope_activity", "context_repeat": "context_request", "implementation_change": "scope_activity",
+    "scope_change": "scope_activity", "context_delivery": "context_request", "context_repeat": "context_request", "implementation_change": "scope_activity",
     "blocker": "scope_activity", "approval_result": "repository_activity", "human_decision": "repository_activity", "execution_update": "execution_update",
 }
 
@@ -44,12 +44,15 @@ class LiveDragService:
         task_id = task_id or (session.get("task_id") if session else None)
         if task_id and not self.orchestration.get_task(task_id):
             raise ValueError("task_id must refer to a governed task")
-        # A repeat is evidence only after the same session actually acknowledged
-        # the same baseline, and never for an explicitly human-requested resend.
+        # A repeat is evidence only when stable context was actually delivered
+        # again.  A same-session delta (including an unchanged delta) cites the
+        # baseline deliberately and must not become a repetition advisory.
         if observation_type == "context_delivery" and baseline_hash and session:
+            delivery = (details or {}).get("delivery_mode", "full")
             with self.db.get_connection_for_reading() as conn:
                 prior = conn.execute("SELECT 1 FROM project_drag_observations WHERE session_id=? AND baseline_hash=? AND observation_type IN ('context_delivery', 'context_repeat') LIMIT 1", (session_id, baseline_hash)).fetchone()
-            if prior and not (details or {}).get("human_requested") and not (details or {}).get("stale_refresh") and not (details or {}).get("role_changed"):
+            exception = any((details or {}).get(key) for key in ("human_requested", "explicit_resend", "stale_refresh", "role_changed", "valid_refresh_reason"))
+            if prior and delivery == "full" and not exception:
                 observation_type = "context_repeat"
         observation_id = str(uuid.uuid4())
         refs, risks, criteria = evidence_refs or [], risk_tags or [], acceptance_criteria_refs or []
@@ -58,7 +61,13 @@ class LiveDragService:
             (observation_id, scope, task_id, session_id, session.get("client_id") if session else None, session.get("role") if session else None,
              observation_type, json.dumps(refs), scope_delta, context_hash, baseline_hash, json.dumps(risks), json.dumps(criteria), int(material_change), provenance)).result()
         payload = dict(details or {}); payload.update({"risk_tags": risks, "material_change": material_change, "acceptance_criteria_refs": criteria})
-        if observation_type == "context_repeat": payload.update({"acknowledged_baseline": True, "baseline_hash": baseline_hash})
+        if observation_type == "context_repeat": payload.update({"acknowledged_baseline": True, "baseline_hash": baseline_hash, "delivery_mode": "full"})
+        elif observation_type == "context_delivery" and baseline_hash:
+            payload.update({
+                "acknowledged_baseline": bool(session and session.get("known_baseline_hash") == baseline_hash),
+                "baseline_hash": baseline_hash,
+                "delivery_mode": payload.get("delivery_mode", "full"),
+            })
         if observation_type == "scope_change": payload.update({"outside_approved_scope": bool(scope_delta)})
         if observation_type in EVIDENCE_TYPE_MAP:
             evidence = self.drag.record_evidence(scope, EVIDENCE_TYPE_MAP[observation_type], payload, provenance, task_id, session_id)
@@ -100,7 +109,11 @@ class LiveDragService:
         progress = self.drag.acceptance_progress(scope, task_id)
         status = "blocked" if blockers else ("potential_drag" if any(f["advisory_state"] == "potential_drag" for f in active) else ("needs_attention" if active else ("legitimate_expansion" if legitimate else "on_track")))
         if status == "on_track" and any(o["observation_type"] == "approval_request" for o in observations): status = "awaiting_human_decision"
-        recommendation = (active[0]["recommended_fastest_safe_path"] if active else ("Resolve the recorded blocker." if blockers else ("Continue targeted validation." if legitimate else "Continue within the approved task.")))
+        with self.db.get_connection_for_reading() as conn:
+            awaiting_human = conn.execute("SELECT 1 FROM agent_sessions WHERE project_scope=? AND task_id=? AND role='implementation_executor' AND session_state='awaiting_human_decision' LIMIT 1", (scope, task_id)).fetchone()
+        if status == "on_track" and awaiting_human:
+            status = "awaiting_human_decision"
+        recommendation = (active[0]["recommended_fastest_safe_path"] if active else ("Resolve the recorded blocker." if blockers else ("Record the governed human decision." if awaiting_human else ("Continue targeted validation." if legitimate else "Continue within the approved task."))))
         refs = sorted({ref for observation in observations for ref in observation["evidence_refs"]})
         eta_updates = [o for o in observations if o["observation_type"] == "execution_update"]
         content = {"project": scope, "task_id": task_id, "status": status, "agent_sessions": sorted({o["session_id"] for o in observations if o["session_id"]}),

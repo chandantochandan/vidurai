@@ -48,6 +48,10 @@ The validation deliberately did not grant any mutation, report-work, report-revi
 - Create role-bound read-only validation clients or run an equivalent internal check.
 - Export a portable capsule after explicit user selection of role.
 - Ensure every project-scoped read endpoint resolves registered aliases.
+- Discover an Android Studio bundled JBR/JDK, check `JAVA_HOME` compatibility,
+  and report the project Gradle Java requirement. This remains a future
+  onboarding automation candidate; do not implement `vidurai init` automation
+  from this note.
 
 ## PILOT-02 demonstrated workflow examples
 
