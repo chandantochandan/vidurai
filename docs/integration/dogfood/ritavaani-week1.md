@@ -244,3 +244,57 @@ Founder decisions required:
 - Founder interventions: 1 explicit research-phase approval; the content and
   implementation decisions listed above remain pending.
 - No time or token savings are claimed.
+
+---
+
+# DESKTOP-SETUP-01 — Codex / Vidurai local topology audit
+
+Date: 2026-08-25. This is a workstation-configuration observation, not an
+application or content change.
+
+## Confirmed topology
+
+- Codex has one canonical local project entry for
+  `/Users/chandan/Developer/ऋतवाणी`; it is a Git project and its saved-project
+  configuration is trusted. No duplicate Unicode/spelling project entry was
+  observed.
+- The active Vidurai project contract is `ritavaani` v7. The supported
+  `state show` command resolved both the symbolic scope `ritavaani` and the
+  absolute repository root to the same Current Accepted State v2
+  (`459d2b3a-8fac-4727-a6ff-d0ddfbba6e00`).
+- `codex-local` remains credentialed with `read-only` only. No grant, revoke,
+  credential, Human Operating Contract, Agent Capability Contract, current
+  state, or application file was changed by this audit.
+- Vidurai has one recorded PILOT-04 session: `codex-luna` /
+  `research_narrative` (`4e23fa55-8472-43d8-b67c-b82279264947`). Its
+  founder-facing decision packet remains ready. No Terra executor or Sol
+  reviewer session was created, consistent with founder decision pending.
+
+## Thread separation and safe manual operation
+
+- The supported Codex thread inventory exposed one active Ṛtavāṇī-bound
+  thread, not three persistent role-specific threads. Its history contains
+  multiple prior operational turns, so this audit did not rename or repurpose
+  it as a fabricated Luna-only history, and did not create duplicates.
+- Before the next approved task, create or retain three separate same-project,
+  **local** Codex threads titled `Research — Luna`, `Implementation — Terra`,
+  and `Review — Sol`. Use the same canonical checkout sequentially; do not
+  create Ṛtavāṇī worktrees merely for role separation.
+- A founder starts the applicable thread manually, and the agent first obtains
+  its governed Vidurai assignment/context. The founder then advances the
+  relevant thread only after the recorded handoff or decision. No automatic
+  cross-thread wake was configured or claimed.
+
+## Bounded configuration defect
+
+- The configured `codex-local` MCP command points at the original Vidurai
+  checkout, whose database support is schema 10, while the local Vidurai
+  database is schema 14. Native MCP reads therefore returned internal errors
+  during this audit. The current accepted Vidurai worktree can read the data
+  through the supported CLI, but it is an ephemeral pilot worktree and was not
+  substituted into global desktop configuration.
+- Correct this only by pointing the MCP command at a maintained Vidurai
+  checkout/runtime that supports schema 14, then restart/reconnect the Codex
+  MCP server and re-run a read-only `get_project_context`. Do not change the
+  `codex-local` client ID, token, or read-only grant. This is a DESKTOP-01
+  integration follow-up, not a project-code or contract change.
