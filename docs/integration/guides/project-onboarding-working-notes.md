@@ -173,3 +173,29 @@ research-completion handoff type or role-scoped research report tool. The
 founder packet was therefore stored through the existing governed handoff path
 with explicit pending-decision fields; no implementation Decision Delta was
 created.
+
+---
+
+## RUNTIME-01 — canonical MCP runtime alignment
+
+- Symptom: Codex's global `vidurai` MCP server could list tools but native reads
+  for active projects failed. Its configured interpreter launched the dirty
+  AI-01 checkout, whose imported migration target was schema 10, while the
+  canonical local database was already schema 14.
+- Root cause: the global MCP configuration named a mutable development checkout
+  rather than a stable accepted runtime. The database correctly refused a
+  downgrade; no data defect or project-level state defect was involved.
+- Temporary worktree redirection was rejected: `/private/tmp` is ephemeral and
+  must not become a global client dependency. Per-project copies and duplicate
+  databases were rejected for the same reason.
+- Resolution: use a dedicated stable local runtime branch/check-out at the
+  accepted documentation-audit head, keep the existing interpreter and
+  least-privilege `codex-local` credential, and retain the one canonical
+  `~/.vidurai/memory.db` data root. No database reset, recreation, or downgrade
+  occurred.
+- Public integration implication: a client runtime must establish schema
+  compatibility with its existing local database before activation; a working
+  `tools/list` response alone does not prove project reads are usable.
+- Future installer/init requirement: verify runtime supported schema against
+  the existing local database schema before activating MCP clients, and stop
+  with a clear non-destructive incompatibility report when they differ.
