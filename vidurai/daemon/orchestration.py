@@ -140,7 +140,7 @@ class OrchestrationService:
         return dict(row) if row else None
 
     def create_handoff(self, handoff_type: str, project_scope: str, to_role: str, content: Dict[str, Any], provenance: str, task_id: Optional[str] = None, from_session_id: Optional[str] = None) -> Dict[str, Any]:
-        if handoff_type not in {"task", "work_completion", "review", "decision_delta"}:
+        if handoff_type not in {"task", "work_completion", "review", "decision_delta", "research_completion"}:
             raise ValueError("unsupported handoff type")
         for forbidden in ("raw_terminal_log", "terminal_log"):
             content.pop(forbidden, None)

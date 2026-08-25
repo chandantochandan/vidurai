@@ -11,7 +11,7 @@ from vidurai.storage.database import MemoryDatabase
 
 OBSERVATION_TYPES = {
     "implementation_change", "test_run", "review", "approval_request", "approval_result", "handoff",
-    "context_delivery", "context_repeat", "scope_change", "blocker", "completion_claim", "human_decision", "execution_update",
+    "context_delivery", "context_repeat", "scope_change", "blocker", "completion_claim", "human_decision", "execution_update", "research_completion",
 }
 CHECKPOINTS = OBSERVATION_TYPES
 EVIDENCE_TYPE_MAP = {

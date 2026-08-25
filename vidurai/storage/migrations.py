@@ -4,7 +4,7 @@ from typing import Callable, List, Tuple
 
 logger = logging.getLogger("vidurai.storage.migrations")
 
-TARGET_SCHEMA_VERSION = 14
+TARGET_SCHEMA_VERSION = 15
 
 class MigrationError(Exception):
     pass
@@ -575,7 +575,40 @@ def _migration_v14(conn: sqlite3.Connection):
     conn.execute("PRAGMA legacy_alter_table=OFF")
 
 
+
+def _migration_v15(conn: sqlite3.Connection):
+    # v15: Allow 'research_completion' in handoff_capsules
+    # Note: PRAGMA foreign_keys=off inside a transaction is a no-op in SQLite.
+    # We copy child rows to a staging table to protect them from ON DELETE CASCADE
+    # when the parent table is dropped.
+    conn.execute("CREATE TABLE IF NOT EXISTS handoff_evidence_staging AS SELECT * FROM handoff_evidence")
+    conn.execute('''
+        CREATE TABLE IF NOT EXISTS handoff_capsules_v15 (
+            handoff_id TEXT PRIMARY KEY NOT NULL,
+            handoff_type TEXT NOT NULL CHECK (handoff_type IN ('task', 'work_completion', 'review', 'decision_delta', 'research_completion')),
+            project_scope TEXT NOT NULL,
+            task_id TEXT,
+            from_session_id TEXT,
+            to_role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            content_hash TEXT NOT NULL,
+            provenance TEXT NOT NULL,
+            status TEXT NOT NULL CHECK (status IN ('ready', 'acknowledged', 'archived')),
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            acknowledged_at TIMESTAMP,
+            FOREIGN KEY(task_id) REFERENCES governed_tasks(task_id) ON DELETE SET NULL,
+            FOREIGN KEY(from_session_id) REFERENCES agent_sessions(session_id) ON DELETE SET NULL
+        )
+    ''')
+    conn.execute("INSERT INTO handoff_capsules_v15 SELECT * FROM handoff_capsules")
+    conn.execute("DROP TABLE handoff_capsules")
+    conn.execute("ALTER TABLE handoff_capsules_v15 RENAME TO handoff_capsules")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_handoffs_project ON handoff_capsules(project_scope, handoff_type, status)")
+    conn.execute("INSERT INTO handoff_evidence SELECT * FROM handoff_evidence_staging")
+    conn.execute("DROP TABLE handoff_evidence_staging")
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
+
     None, # v0 -> v1 is base schema
     _migration_v2, # v1 -> v2
     _migration_v3, # v2 -> v3
@@ -590,6 +623,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _migration_v12, # v11 -> v12
     _migration_v13, # v12 -> v13
     _migration_v14, # v13 -> v14
+    _migration_v15, # v14 -> v15
 ]
 
 def get_current_version(conn: sqlite3.Connection) -> int:

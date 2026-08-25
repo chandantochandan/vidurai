@@ -6,6 +6,20 @@ Provides async test support and common fixtures.
 
 import pytest
 import asyncio
+import os
+import tempfile
+import atexit
+
+# Set up test isolation BEFORE any vidurai modules are imported
+TEST_HOME_DIR = tempfile.mkdtemp(prefix="vidurai_test_home_")
+os.environ["VIDURAI_HOME"] = TEST_HOME_DIR
+
+def cleanup_test_home():
+    import shutil
+    shutil.rmtree(TEST_HOME_DIR, ignore_errors=True)
+    
+atexit.register(cleanup_test_home)
+
 
 
 @pytest.fixture(scope="session")
