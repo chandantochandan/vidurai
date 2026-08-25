@@ -45,19 +45,28 @@ class WorkLifecycleService:
         self.db._enqueue("UPDATE agent_sessions SET session_state='awaiting_review', last_seen=CURRENT_TIMESTAMP WHERE session_id=?", (session_id,)).result()
         self.live.observe(scope,'completion_claim',provenance,task_id=task['task_id'],session_id=session_id,evidence_refs=[report_id,handoff['handoff_id'],reviewer_handoff['handoff_id']],acceptance_criteria_refs=criteria_refs,details={'evidence_gap':bool(gaps)})
         return {'report_id':report_id,'handoff':handoff,'work_completion_handoff':handoff,'reviewer_handoff':reviewer_handoff,'evidence_gaps':gaps}
-    def submit_research_completion(self, session_id: str, claim: Dict[str,Any], provenance: str) -> Dict[str,Any]:
-        s=self.orch.get_session(session_id)
-        if not s or not s.get('task_id'): raise ValueError('reporter needs an assigned approved session')
-        if s.get('role') != 'research_narrative': raise ValueError('only research_narrative can submit research completion')
-        if s.get('session_state') not in {'new', 'context_ready', 'working', 'awaiting_human_decision'}: raise ValueError('invalid session state for completion')
-        
-        task=self.orch.get_task(s['task_id']); scope=s['project_scope']
-        
+    def submit_research_completion(self, client_id: str, project: str, task_id: str, session_id: str, claim: Dict[str,Any], provenance: str) -> Dict[str,Any]:
+        scope = self.orch.resolve_scope(project)
+        s = self.orch.get_session(session_id)
+        if not s: raise ValueError("session not found")
+        if s.get('client_id') != client_id: raise ValueError("caller is not authorized for the supplied session")
+        if s.get('project_scope') != scope: raise ValueError("session belongs to a different project")
+        if s.get('task_id') != task_id: raise ValueError("session belongs to a different governed task")
+        if s.get('role') != 'research_narrative': raise ValueError("only research_narrative can submit research completion")
+        if s.get('session_state') not in {'context_ready', 'working', 'awaiting_human_decision'}:
+            raise ValueError('session has not completed required context acknowledgement or is invalid')
+
+        task = self.orch.get_task(task_id)
+        if not task or task.get('status') == 'no_approved_task' or task.get('approval_state') != 'approved':
+            raise ValueError('task is not currently approved')
+        if task.get('requested_role') != 'research_narrative':
+            raise ValueError('task requested_role is not research_narrative')
+
         # Idempotency check: if a research_completion already exists for this task/session, return it
         with self.db.get_connection_for_reading() as c:
             existing = c.execute("SELECT handoff_id FROM handoff_capsules WHERE project_scope=? AND task_id=? AND handoff_type='research_completion' ORDER BY created_at DESC LIMIT 1", (scope, task['task_id'])).fetchone()
             existing_report = c.execute("SELECT report_id FROM agent_work_reports WHERE project_scope=? AND task_id=? AND session_id=? AND claimed_status='research_completed' ORDER BY created_at DESC LIMIT 1", (scope, task['task_id'], session_id)).fetchone()
-        
+
         if existing and existing_report:
             return {'report_id': existing_report['report_id'], 'handoff': self.orch.get_handoff(existing['handoff_id'])}
 
@@ -65,24 +74,24 @@ class WorkLifecycleService:
         links=self._links(scope,task['task_id'])
         criterion_evidence={criterion:sorted(x['link_id'] for x in links if criterion in x['metadata'].get('acceptance_criteria_refs',[])) for criterion in task['acceptance_criteria']}
         criterion_evidence={criterion:refs for criterion,refs in criterion_evidence.items() if refs}
-        
+
         # Check required criteria evidenced (all must be evidenced)
         missing_criteria = [c for c in task['acceptance_criteria'] if c not in criterion_evidence]
         if missing_criteria:
             raise ValueError(f"cannot submit completion: missing evidence for criteria: {missing_criteria}")
-            
+
         report_id=str(uuid.uuid4())
         self.db._enqueue('INSERT INTO agent_work_reports(report_id,project_scope,task_id,session_id,claimed_status,content,provenance) VALUES (?,?,?,?,?,?,?)',(report_id,scope,task['task_id'],session_id,'research_completed',json.dumps(claim,sort_keys=True),provenance)).result()
-        
+
         content={'task':{'task_id':task['task_id'],'objective':task['objective'],'acceptance_criteria':task['acceptance_criteria']},'executor_session':session_id,'agent_claim':claim,'observed_evidence_refs':[x['link_id'] for x in links],'acceptance_criteria_evidence':criterion_evidence,'task_health':self.live.get_task_health(scope,task['task_id'])}
         handoff=self.orch.create_handoff('research_completion',scope,'founder',content,provenance,task['task_id'],session_id)
-        
+
         self.db._enqueue("UPDATE agent_sessions SET session_state='awaiting_human_decision', last_seen=CURRENT_TIMESTAMP WHERE session_id=?", (session_id,)).result()
         self.live.observe(scope,'research_completion',provenance,task_id=task['task_id'],session_id=session_id,evidence_refs=[report_id,handoff['handoff_id']],acceptance_criteria_refs=list(criterion_evidence.keys()),details={'claim':claim})
         self.db._enqueue("UPDATE project_task_health SET status='awaiting_human_decision', updated_at=CURRENT_TIMESTAMP WHERE project_scope=? AND task_id=?", (scope, task['task_id'])).result()
-        
+
         return {'report_id':report_id,'handoff':handoff}
-        
+
     def reviewer_capsule(self, handoff_id: str, reviewer_session_id: Optional[str]=None) -> Dict[str,Any]:
         h=self.orch.get_handoff(handoff_id)
         if not h or h['handoff_type']!='work_completion': raise ValueError('work completion handoff required')
@@ -175,7 +184,7 @@ class WorkLifecycleService:
         if review_data: review_data['content']=json.loads(review_data['content'])
         meaningful=[x for x in links if x['material_change']]
         advisories=self.live.active_advisories(scope,task_id)
-        
+
         # Merge health status dynamically if workflow overrides
         wf = self.get_workflow_position(project)
         if wf.get('human_decision_required'):
@@ -183,7 +192,7 @@ class WorkLifecycleService:
                 h['status'] = 'awaiting_human_decision'
             else:
                 h = {'status': 'awaiting_human_decision'}
-                
+
         return {
             'task':self.orch.get_task(task_id), 'task_id':task_id, 'task_health':h,
             'executor_session':dict(executor) if executor else None,
@@ -207,11 +216,11 @@ class WorkLifecycleService:
         task = self.orch.get_current_task(scope)
         if task.get('status') == 'no_approved_task':
             return {'phase': 'idle', 'phase_status': 'no_task', 'human_decision_required': False, 'implementation_authorized': False}
-        
+
         with self.db.get_connection_for_reading() as c:
             research_handoff = c.execute("SELECT handoff_id, content FROM handoff_capsules WHERE project_scope=? AND task_id=? AND handoff_type='research_completion' ORDER BY created_at DESC LIMIT 1", (scope, task['task_id'])).fetchone()
             decision_delta = c.execute("SELECT handoff_id, content FROM handoff_capsules WHERE project_scope=? AND task_id=? AND handoff_type='decision_delta' ORDER BY created_at DESC LIMIT 1", (scope, task['task_id'])).fetchone()
-            
+
         if research_handoff:
             content = json.loads(research_handoff['content'])
             return {
@@ -224,7 +233,7 @@ class WorkLifecycleService:
                 'implementation_authorized': False,
                 'next_role': None
             }
-            
+
         # Phase F Historical projection for PILOT-04:
         if not research_handoff and decision_delta and task['task_id'] == '06d84d8d-2aa4-4f37-a176-3c8507ef00c7' and task.get('approval_state') == 'approved':
             return {
@@ -237,29 +246,29 @@ class WorkLifecycleService:
                 'implementation_authorized': False,
                 'next_role': None
             }
-            
+
         return {'phase': 'unknown', 'phase_status': 'unknown', 'human_decision_required': False, 'implementation_authorized': False}
     def assignment(self, client_id: str, project: str, role: str) -> Dict[str,Any]:
         scope=self.orch.resolve_scope(project); task=self.orch.get_current_task(scope)
         if task.get('status')=='no_approved_task': return {'status':'no_approved_task','project':scope}
-        
+
         wf = self.get_workflow_position(project)
-        if wf.get('human_decision_required'): 
+        if wf.get('human_decision_required'):
             return {'status':'awaiting_human_decision','project':scope,'task':task,'workflow':wf}
-            
-        if role != task['requested_role'] and role != 'senior_engineering_reviewer': 
+
+        if role != task['requested_role'] and role != 'senior_engineering_reviewer':
             return {'status':'wrong_role','project':scope}
-            
-        with self.db.get_connection_for_reading() as c: 
+
+        with self.db.get_connection_for_reading() as c:
             row=c.execute("SELECT * FROM agent_sessions WHERE client_id=? AND project_scope=? AND role=? AND task_id=? AND session_state!='closed' ORDER BY last_seen DESC LIMIT 1",(client_id,scope,role,task['task_id'])).fetchone()
-            
+
         if not row: return {'status':'unauthorized','project':scope}
         session=dict(row)
-        
+
         # Guard for recreated Luna: if session state is awaiting_human_decision, reflect it here
         if session.get('session_state') == 'awaiting_human_decision':
             return {'status':'awaiting_human_decision','project':scope,'task':task,'workflow':wf}
-            
+
         from vidurai.daemon.capsules.contract_service import ContractService
         context=ContractService(self.db).compose_agent_context(scope,role,task=task,known_baseline_hash=session.get('known_baseline_hash')).to_dict()
         delivery_mode='delta' if session.get('known_baseline_hash') else 'full'

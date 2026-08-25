@@ -577,7 +577,7 @@ class ContractService:
         if unresolved:
             inclusion_log.append({"section": "unresolved_items", "reason": f"{len(unresolved)} unresolved items found"})
 
-        # 5. Task
+        # 5. Task and Workflow Position
         task_section = self.orchestration.get_current_task(project_scope)
         if task:
             task_section = task
@@ -586,6 +586,11 @@ class ContractService:
             inclusion_log.append({"section": "current_task", "reason": "No explicitly approved task exists"})
         else:
             inclusion_log.append({"section": "current_task", "reason": "Explicit governed approved task"})
+
+        from vidurai.daemon.workflow import WorkLifecycleService
+        workflow_position = WorkLifecycleService(self.db).get_workflow_position(project_scope)
+        if workflow_position.get("phase"):
+            inclusion_log.append({"section": "workflow_position", "reason": f"Current phase: {workflow_position['phase']}"})
 
         # 6. Generate baseline
         baseline = self.generate_baseline(project_scope, agent_role)
@@ -596,15 +601,15 @@ class ContractService:
         if known_baseline_hash:
             delta = self.compute_delta(known_baseline_hash, project_scope, agent_role)
             recent_delta = delta.get("changes", [])
-            
+
             if delta.get("status") == "changed":
                 inclusion_log.append({"section": "recent_delta", "reason": f"Delta from baseline {known_baseline_hash[:12]}"})
             elif delta.get("status") == "unchanged":
                 exclusion_log.append({"section": "unchanged_content", "reason": "Baseline unchanged, returning minimal delta"})
-                
+
             # Omit unchanged arrays since the client holds the baseline
             changed_types = [c["type"] for c in recent_delta]
-            
+
             if "human_contract_updated" not in changed_types:
                 human_rules = {}
                 exclusion_log.append({"section": "human_operating_rules", "reason": "Unchanged from baseline"})
@@ -653,6 +658,7 @@ class ContractService:
             agent_capabilities=capabilities,
             current_accepted_state=accepted_state,
             current_task=task_section,
+            workflow_position=workflow_position,
             recent_delta=recent_delta,
             unresolved_items=unresolved,
             forbidden_actions=forbidden,

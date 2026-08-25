@@ -110,10 +110,13 @@ class LiveDragService:
         status = "blocked" if blockers else ("potential_drag" if any(f["advisory_state"] == "potential_drag" for f in active) else ("needs_attention" if active else ("legitimate_expansion" if legitimate else "on_track")))
         if status == "on_track" and any(o["observation_type"] == "approval_request" for o in observations): status = "awaiting_human_decision"
         with self.db.get_connection_for_reading() as conn:
-            awaiting_human = conn.execute("SELECT 1 FROM agent_sessions WHERE project_scope=? AND task_id=? AND role='implementation_executor' AND session_state='awaiting_human_decision' LIMIT 1", (scope, task_id)).fetchone()
-        if status == "on_track" and awaiting_human:
+            awaiting_human = conn.execute("SELECT 1 FROM agent_sessions WHERE project_scope=? AND task_id=? AND session_state='awaiting_human_decision' AND role IN ('implementation_executor', 'research_narrative') LIMIT 1", (scope, task_id)).fetchone()
+
+        from vidurai.daemon.workflow import WorkLifecycleService
+        wf = WorkLifecycleService(self.db).get_workflow_position(scope)
+        if status == "on_track" and (awaiting_human or wf.get("human_decision_required")):
             status = "awaiting_human_decision"
-        recommendation = (active[0]["recommended_fastest_safe_path"] if active else ("Resolve the recorded blocker." if blockers else ("Record the governed human decision." if awaiting_human else ("Continue targeted validation." if legitimate else "Continue within the approved task."))))
+        recommendation = (active[0]["recommended_fastest_safe_path"] if active else ("Resolve the recorded blocker." if blockers else ("Record the governed human decision." if status == "awaiting_human_decision" else ("Continue targeted validation." if legitimate else "Continue within the approved task."))))
         refs = sorted({ref for observation in observations for ref in observation["evidence_refs"]})
         eta_updates = [o for o in observations if o["observation_type"] == "execution_update"]
         content = {"project": scope, "task_id": task_id, "status": status, "agent_sessions": sorted({o["session_id"] for o in observations if o["session_id"]}),
