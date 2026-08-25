@@ -151,6 +151,7 @@ class AgentContextCapsule:
     agent_capabilities: Dict[str, Any] = field(default_factory=dict)
     current_accepted_state: Dict[str, Any] = field(default_factory=dict)
     current_task: Dict[str, Any] = field(default_factory=dict)
+    workflow_position: Dict[str, Any] = field(default_factory=dict)
     recent_delta: List[Dict[str, Any]] = field(default_factory=list)
     unresolved_items: List[Dict[str, Any]] = field(default_factory=list)
     forbidden_actions: List[str] = field(default_factory=list)
@@ -182,6 +183,7 @@ class AgentContextCapsule:
             "agent_capabilities": self.agent_capabilities,
             "current_accepted_state": self.current_accepted_state,
             "current_task": self.current_task,
+            "workflow_position": self.workflow_position,
             "recent_delta": self.recent_delta,
             "unresolved_items": self.unresolved_items,
             "forbidden_actions": self.forbidden_actions,
@@ -205,6 +207,7 @@ class AgentContextCapsule:
             "agent_capabilities": self.agent_capabilities,
             "current_accepted_state": self.current_accepted_state,
             "current_task": self.current_task,
+            "workflow_position": self.workflow_position,
             "unresolved_items": self.unresolved_items,
             "forbidden_actions": self.forbidden_actions,
         }
@@ -286,6 +289,23 @@ class AgentContextCapsule:
             for key, val in self.current_task.items():
                 if isinstance(val, str):
                     lines.append(f"- **{key}**: {val}")
+                elif isinstance(val, list):
+                    lines.append(f"### {key}")
+                    for item in val:
+                        lines.append(f"- {item}")
+                else:
+                    lines.append(f"- **{key}**: {json.dumps(val)}")
+            lines.append("")
+
+        if self.workflow_position:
+            lines.append("## WORKFLOW POSITION")
+            for key, val in self.workflow_position.items():
+                if isinstance(val, str):
+                    lines.append(f"- **{key}**: {val}")
+                elif isinstance(val, bool):
+                    lines.append(f"- **{key}**: {'true' if val else 'false'}")
+                elif val is None:
+                    lines.append(f"- **{key}**: null")
                 elif isinstance(val, list):
                     lines.append(f"### {key}")
                     for item in val:
