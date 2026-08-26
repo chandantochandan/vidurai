@@ -247,6 +247,22 @@ class WorkLifecycleService:
                 'next_role': None
             }
 
+        is_implementation = task.get('requested_role') == 'implementation_executor'
+        is_approved = task.get('approval_state') == 'approved'
+        references_founder = 'founder' in task.get('source_provenance', '').lower()
+        
+        if is_implementation and is_approved and references_founder:
+            with self.db.get_connection_for_reading() as c:
+                pending_checkpoint = c.execute("SELECT handoff_id FROM handoff_capsules WHERE project_scope=? AND task_id=? AND handoff_type IN ('work_completion', 'review') AND status='ready' ORDER BY created_at DESC LIMIT 1", (scope, task['task_id'])).fetchone()
+            
+            if not pending_checkpoint:
+                return {
+                    'phase': 'implementation',
+                    'phase_status': 'active',
+                    'human_decision_required': False,
+                    'implementation_authorized': True
+                }
+
         return {'phase': 'unknown', 'phase_status': 'unknown', 'human_decision_required': False, 'implementation_authorized': False}
     def assignment(self, client_id: str, project: str, role: str) -> Dict[str,Any]:
         scope=self.orch.resolve_scope(project); task=self.orch.get_current_task(scope)
