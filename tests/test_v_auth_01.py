@@ -60,11 +60,46 @@ def test_v_auth_01_matrix(tmp_path):
 
     # --- VERIFICATIONS ---
 
-    # 1. Genuine founder approval, NO provenance text -> true
+    # 1. R-HAN before work: authorized=true, active assignment=true (status='assigned')
     wf1 = workflow.get_workflow_position("test_project")
     assert wf1["implementation_authorized"] is True
+    assert wf1["phase_status"] == "active"
     assign1 = workflow.assignment("client_1", "test_project", "implementation_executor")
     assert assign1["status"] == "assigned"
+
+    # 2. R-HAN after work completion: authorized=true, active Terra assignment=false
+    # Simulate work_completion by Terra to reviewer
+    with db.get_connection_for_reading() as conn:
+        conn.execute("INSERT INTO handoff_capsules (handoff_id, project_scope, task_id, from_session_id, to_role, handoff_type, status, content, content_hash, provenance) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  ("comp-1", "test_project", task1["task_id"], sess1["session_id"], "senior_engineering_reviewer", "work_completion", "ready", "{}", "hash", "terra"))
+        conn.commit()
+    
+    wf1_b = workflow.get_workflow_position("test_project")
+    assert wf1_b["implementation_authorized"] is True
+    assert wf1_b["phase_status"] == "review_completed"
+    assert wf1_b["human_decision_required"] is False
+    assign1_b = workflow.assignment("client_1", "test_project", "implementation_executor")
+    assert assign1_b["status"] == "wrong_role" # Active Terra assignment is false
+    
+    # Check that senior_engineering_reviewer CAN get it
+    sess_rev = orch.start_session("client_rev", "luna", "senior_engineering_reviewer", "test_project", task1["task_id"])
+    assign_rev = workflow.assignment("client_rev", "test_project", "senior_engineering_reviewer")
+    assert assign_rev["status"] == "assigned"
+
+    # 3. R-HAN after Sol PASS / founder checkpoint: authorized=true, human_decision_required=true, active Terra assignment=false
+    # Simulate review by Sol to founder
+    with db.get_connection_for_reading() as conn:
+        conn.execute("UPDATE handoff_capsules SET status='archived' WHERE handoff_id='comp-1'")
+        conn.execute("INSERT INTO handoff_capsules (handoff_id, project_scope, task_id, from_session_id, to_role, handoff_type, status, content, content_hash, provenance) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  ("rev-1", "test_project", task1["task_id"], sess_rev["session_id"], "founder", "review", "ready", "{}", "hash2", "sol"))
+        conn.commit()
+    
+    wf1_c = workflow.get_workflow_position("test_project")
+    assert wf1_c["implementation_authorized"] is True
+    assert wf1_c["phase_status"] == "awaiting_human_decision"
+    assert wf1_c["human_decision_required"] is True
+    assign1_c = workflow.assignment("client_1", "test_project", "implementation_executor")
+    assert assign1_c["status"] == "awaiting_human_decision" # Active Terra assignment is false
 
     # 2. Approved research task -> false
     wf2 = workflow.get_workflow_position("test_project_2")
@@ -88,7 +123,7 @@ def test_v_auth_01_matrix(tmp_path):
 
     # --- Other Verifications (F, G) ---
     assign_wrong_role = workflow.assignment("client_1", "test_project", "research_narrative")
-    assert assign_wrong_role["status"] == "wrong_role"
+    assert assign_wrong_role["status"] == "awaiting_human_decision"
 
     assign_unauth = workflow.assignment("client_1", "test_project_2", "research_narrative")
     assert assign_unauth["status"] == "unauthorized"

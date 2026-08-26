@@ -282,16 +282,30 @@ class WorkLifecycleService:
         is_approved = task.get('approval_state') == 'approved'
         references_founder = self._has_governed_founder_implementation_authority(scope, task['task_id'])
         
-        if is_implementation and is_approved and references_founder:
-            with self.db.get_connection_for_reading() as c:
-                pending_checkpoint = c.execute("SELECT handoff_id FROM handoff_capsules WHERE project_scope=? AND task_id=? AND handoff_type IN ('work_completion', 'review') AND status='ready' ORDER BY created_at DESC LIMIT 1", (scope, task['task_id'])).fetchone()
+        if is_implementation:
+            implementation_authorized = is_approved and references_founder
             
-            if not pending_checkpoint:
+            with self.db.get_connection_for_reading() as c:
+                pending_checkpoint = c.execute("SELECT handoff_id, handoff_type, to_role FROM handoff_capsules WHERE project_scope=? AND task_id=? AND handoff_type IN ('work_completion', 'review') AND status='ready' ORDER BY created_at DESC LIMIT 1", (scope, task['task_id'])).fetchone()
+            
+            if pending_checkpoint:
+                # If it's a review handoff to founder, human decision is required. If to reviewer or executor, it's not.
+                is_review = pending_checkpoint['handoff_type'] == 'review' and pending_checkpoint['to_role'] == 'founder'
                 return {
                     'phase': 'implementation',
-                    'phase_status': 'active',
-                    'human_decision_required': False,
-                    'implementation_authorized': True
+                    'phase_status': 'awaiting_human_decision' if is_review else 'review_completed',
+                    'human_decision_required': is_review,
+                    'implementation_authorized': implementation_authorized,
+                    'pending_packet_id': pending_checkpoint['handoff_id'],
+                    'next_role': pending_checkpoint['to_role']
+                }
+            else:
+                return {
+                    'phase': 'implementation',
+                    'phase_status': 'active' if implementation_authorized else 'unauthorized',
+                    'human_decision_required': not implementation_authorized,
+                    'implementation_authorized': implementation_authorized,
+                    'next_role': 'implementation_executor' if implementation_authorized else None
                 }
 
         return {'phase': 'unknown', 'phase_status': 'unknown', 'human_decision_required': False, 'implementation_authorized': False}
@@ -302,6 +316,9 @@ class WorkLifecycleService:
         wf = self.get_workflow_position(project)
         if wf.get('human_decision_required'):
             return {'status':'awaiting_human_decision','project':scope,'task':task,'workflow':wf}
+
+        if wf.get('next_role') and role != wf.get('next_role'):
+            return {'status':'wrong_role','project':scope}
 
         if role != task['requested_role'] and role != 'senior_engineering_reviewer':
             return {'status':'wrong_role','project':scope}
