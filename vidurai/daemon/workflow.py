@@ -211,6 +211,37 @@ class WorkLifecycleService:
             'human_acceptance': 'pending' if (wf.get('human_decision_required') or (review_data and review_data['result'] == 'pass')) else ('not_requested' if review_data else None),
             'workflow_position':wf,
         }
+    def _has_governed_founder_implementation_authority(self, scope: str, task_id: str) -> bool:
+        with self.db.get_connection_for_reading() as c:
+            query = """
+                SELECT payload as data, observed_at as ts, 'evidence' as src 
+                FROM project_drag_evidence 
+                WHERE project_scope=? AND task_id=? AND evidence_type='repository_activity'
+                UNION ALL
+                SELECT content as data, created_at as ts, 'handoff' as src 
+                FROM handoff_capsules 
+                WHERE project_scope=? AND task_id=? AND handoff_type='decision_delta'
+                ORDER BY ts DESC
+            """
+            rows = c.execute(query, (scope, task_id, scope, task_id)).fetchall()
+            
+            for row in rows:
+                data = json.loads(row['data'])
+                if row['src'] == 'evidence':
+                    decision = data.get('decision')
+                    authority = data.get('approved_by')
+                else:
+                    human_decision = data.get('human_decision', {})
+                    decision = human_decision.get('decision', human_decision.get('outcome'))
+                    authority = data.get('authority')
+                
+                if decision in {'task_rejected', 'task_revoked', 'rejected', 'revoked'}:
+                    return False
+                if decision in {'task_approved', 'approved', 'accepted', 'human_accepted'} and authority == 'founder':
+                    return True
+
+        return False
+
     def get_workflow_position(self, project: str) -> Dict[str,Any]:
         scope = self.orch.resolve_scope(project)
         task = self.orch.get_current_task(scope)
@@ -249,7 +280,7 @@ class WorkLifecycleService:
 
         is_implementation = task.get('requested_role') == 'implementation_executor'
         is_approved = task.get('approval_state') == 'approved'
-        references_founder = 'founder' in task.get('source_provenance', '').lower()
+        references_founder = self._has_governed_founder_implementation_authority(scope, task['task_id'])
         
         if is_implementation and is_approved and references_founder:
             with self.db.get_connection_for_reading() as c:
