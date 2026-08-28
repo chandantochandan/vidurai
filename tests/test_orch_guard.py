@@ -162,7 +162,7 @@ def test_terra_correction_returns_to_valid_reviewer_cycle(tmp_path):
     handoff_id2 = completion2["reviewer_handoff"]["handoff_id"]
     sol2 = work.establish_reviewer_session("project-a", task["task_id"], "senior_engineering_reviewer", handoff_id2, "sol", "codex-sol")
     
-    assert sol2["session_id"] == sol["session_id"] # Session is reused
+    assert sol2["session_id"] != sol["session_id"] # New session is created because old is completed
     
     result = work.submit_review("sol", sol2["session_id"], handoff_id2, {"result": "pass"}, "sol")
     assert result["content"]["human_acceptance"] == "pending"
@@ -189,3 +189,25 @@ def test_orchestrator_cannot_record_founder_acceptance(tmp_path):
     
     with pytest.raises(ValueError, match="human actor required"):
         work.decision_delta("project-a", task["task_id"], {"decision": "accept"}, "")
+
+def test_cross_client_reviewer_provisioning_rejected(tmp_path):
+    # Case for uniqueness bug
+    db, orch, work, pm, task, executor, completion = _setup(tmp_path)
+    handoff_id = completion["reviewer_handoff"]["handoff_id"]
+    
+    # sol-a provisions
+    sol_a = work.establish_reviewer_session("project-a", task["task_id"], "senior_engineering_reviewer", handoff_id, "sol-a", "codex-sol-a")
+    assert sol_a["session_id"] is not None
+    
+    # sol-a provisions again -> reused
+    sol_a_reuse = work.establish_reviewer_session("project-a", task["task_id"], "senior_engineering_reviewer", handoff_id, "sol-a", "codex-sol-a")
+    assert sol_a_reuse["session_id"] == sol_a["session_id"]
+    
+    # sol-b tries to provision -> rejected
+    with pytest.raises(ValueError, match="handoff is already bound to another active reviewer session/client \\(sol-a\\)"):
+        work.establish_reviewer_session("project-a", task["task_id"], "senior_engineering_reviewer", handoff_id, "sol-b", "codex-sol-b")
+    
+    # Active session count remains 1
+    with db.get_connection_for_reading() as conn:
+        active = conn.execute("SELECT count(*) FROM agent_sessions WHERE role='senior_engineering_reviewer' AND session_state NOT IN ('closed', 'completed')").fetchone()[0]
+        assert active == 1

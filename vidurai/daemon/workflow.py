@@ -111,13 +111,15 @@ class WorkLifecycleService:
 
         with self.db.get_connection_for_reading() as conn:
             rows = conn.execute(
-                "SELECT session_id FROM agent_sessions WHERE client_id=? AND project_scope=? AND task_id=? AND role=? AND session_state!='closed'",
-                (reviewer_client_id, scope, task_id, reviewer_role)
+                "SELECT session_id, client_id FROM agent_sessions WHERE project_scope=? AND task_id=? AND role=? AND session_state NOT IN ('closed', 'completed')",
+                (scope, task_id, reviewer_role)
             ).fetchall()
 
         if len(rows) > 1:
             raise ValueError('ambiguous valid reviewer sessions exist')
         elif len(rows) == 1:
+            if rows[0]['client_id'] != reviewer_client_id:
+                raise ValueError(f"handoff is already bound to another active reviewer session/client ({rows[0]['client_id']})")
             return self.orch.get_session(rows[0]['session_id'])
         else:
             return self.orch.start_session(reviewer_client_id, reviewer_agent_identity, reviewer_role, scope, task_id)
