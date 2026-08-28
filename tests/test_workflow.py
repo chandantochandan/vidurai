@@ -15,7 +15,7 @@ def test_work_capture_completion_review_and_export(tmp_path):
     completion=w.submit_completion(e['session_id'],{'claimed_status':'completed','summary':'done','claimed_tests':['pytest:1'],'claimed_commit':'abc'},'executor')
     assert completion['evidence_gaps']==['Claimed commit has no observed Git evidence.']
     capsule=w.reviewer_capsule(completion['handoff']['handoff_id']); assert capsule['claim_vs_observed']['gaps']
-    r=o.start_session('reviewer','review','senior_engineering_reviewer','p',t['task_id']); review=w.submit_review(r['session_id'],completion['reviewer_handoff']['handoff_id'],{'result':'pass','evidence_refs':['pytest:1']},'reviewer')
+    r=o.start_session('reviewer','review','senior_engineering_reviewer','p',t['task_id']); review=w.submit_review('reviewer',r['session_id'],completion['reviewer_handoff']['handoff_id'],{'result':'pass','evidence_refs':['pytest:1']},'reviewer')
     assert review['handoff_type']=='review' and review['content']['human_acceptance']=='pending'
     assert completion['handoff']['handoff_id'] != completion['reviewer_handoff']['handoff_id']
     assert 'Review' in w.export_latest('p','senior_engineering_reviewer')

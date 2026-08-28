@@ -268,6 +268,22 @@ class MCPGateway:
                     },
                     "required": ["project_path", "agent_role"]
                 }
+            ),
+            types.Tool(
+                name="establish_reviewer_session",
+                description="Establish or resume a reviewer session for a ready review handoff.",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_path": {"type": "string"},
+                        "task_id": {"type": "string"},
+                        "reviewer_role": {"type": "string"},
+                        "handoff_id": {"type": "string"},
+                        "reviewer_client_id": {"type": "string"},
+                        "reviewer_agent_identity": {"type": "string"}
+                    },
+                    "required": ["project_path", "task_id", "reviewer_role", "handoff_id", "reviewer_client_id", "reviewer_agent_identity"]
+                }
             )
         ]
         tools.extend([
@@ -324,7 +340,7 @@ class MCPGateway:
             "acknowledge_context",
             "get_project_operating_contract",
             "get_agent_capability_contract", "get_current_project_state", "get_current_task",
-            "get_agent_session", "get_handoff", "get_project_drag_findings", "get_task_drag_assessment", "get_task_health", "get_active_drag_advisories", "submit_work_report", "submit_review_report", "get_my_assignment", "get_pending_handoffs", "acknowledge_handoff"
+            "get_agent_session", "get_handoff", "get_project_drag_findings", "get_task_drag_assessment", "get_task_health", "get_active_drag_advisories", "submit_work_report", "submit_review_report", "get_my_assignment", "get_pending_handoffs", "acknowledge_handoff", "establish_reviewer_session"
         }
 
         if name not in contract_tools and not project_path.startswith("/"):
@@ -418,8 +434,23 @@ class MCPGateway:
                 scope=OrchestrationService(self._get_db()).resolve_scope(project_path)
                 if not s or not h or h['project_scope'] != scope or h['task_id'] != s.get('task_id') or h['handoff_type'] != 'review' or not h['content'].get('completion_handoff_id') or h['status'] not in {'ready','acknowledged'} or h['to_role'] != 'senior_engineering_reviewer': return types.CallToolResult(is_error=True,content=[types.TextContent(type='text',text='Error: invalid reviewer session, project, task, or handoff.')])
                 if args['review'].get('result') not in {'pass','fail','needs_change'}: return types.CallToolResult(is_error=True,content=[types.TextContent(type='text',text='Error: invalid review result.')])
-                result=WorkLifecycleService(self._get_db()).submit_review(args['session_id'],args['handoff_id'],args['review'],'MCP report-review: '+self.client_id)
-                return types.CallToolResult(is_error=False,content=[types.TextContent(type='text',text=json.dumps(result))])
+                try:
+                    result=WorkLifecycleService(self._get_db()).submit_review(self.client_id, args['session_id'],args['handoff_id'],args['review'],'MCP report-review: '+self.client_id)
+                    return types.CallToolResult(is_error=False,content=[types.TextContent(type='text',text=json.dumps(result))])
+                except ValueError as e:
+                    return types.CallToolResult(is_error=True,content=[types.TextContent(type='text',text=f"Error: {str(e)}")])
+
+            elif name == "establish_reviewer_session":
+                from vidurai.daemon.workflow import WorkLifecycleService
+                if not self._verify_permission(Permission.ORCHESTRATE, project_path, name):
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
+                try:
+                    result = WorkLifecycleService(self._get_db()).establish_reviewer_session(
+                        project_path, args['task_id'], args['reviewer_role'], args['handoff_id'], args['reviewer_client_id'], args['reviewer_agent_identity']
+                    )
+                    return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(result))])
+                except ValueError as e:
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=f"Error: {str(e)}")])
 
             elif name == "acknowledge_handoff":
                 from vidurai.daemon.orchestration import OrchestrationService

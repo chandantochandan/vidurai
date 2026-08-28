@@ -18,6 +18,7 @@ class Permission(str, Enum):
     ADMIN = "admin"
     REPORT_WORK = "report-work"
     REPORT_REVIEW = "report-review"
+    ORCHESTRATE = "orchestrate"
 
 class ClientAuthenticator:
     """Manages MCP client credentials securely"""

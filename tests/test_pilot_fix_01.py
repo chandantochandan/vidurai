@@ -56,7 +56,7 @@ def test_review_outcomes_and_human_acceptance_are_separate(tmp_path):
     db = MemoryDatabase(tmp_path / "lifecycle.db")
     orchestration, workflow, task, executor, reviewer = _task(db)
     completion = _completion(workflow, task, executor)
-    workflow.submit_review(reviewer["session_id"], completion["reviewer_handoff"]["handoff_id"], {"result": "pass", "acceptance_criteria_mapping": {item: "passed" for item in task["acceptance_criteria"]}}, "sol")
+    workflow.submit_review(reviewer["client_id"], reviewer["session_id"], completion["reviewer_handoff"]["handoff_id"], {"result": "pass", "acceptance_criteria_mapping": {item: "passed" for item in task["acceptance_criteria"]}}, "sol")
     assert orchestration.get_session(executor["session_id"])["session_state"] == "awaiting_human_decision"
     before = LiveDragService(db).refresh_health("pilot", task["task_id"], "review complete")
     assert before["status"] == "awaiting_human_decision"
@@ -78,7 +78,7 @@ def test_review_outcomes_and_human_acceptance_are_separate(tmp_path):
         orch, lifecycle, scoped_task, scoped_executor, scoped_reviewer = _task(scoped, scope)
         completion = lifecycle.capture(scope, "test", "focused", {"result": "passed", "material_change": True}, "pytest", scoped_task["task_id"], scoped_executor["session_id"])
         completion = lifecycle.submit_completion(scoped_executor["session_id"], {"claimed_status": "completed"}, "terra")
-        outcome = lifecycle.submit_review(scoped_reviewer["session_id"], completion["reviewer_handoff"]["handoff_id"], {"result": result}, "sol")
+        outcome = lifecycle.submit_review(scoped_reviewer["client_id"], scoped_reviewer["session_id"], completion["reviewer_handoff"]["handoff_id"], {"result": result}, "sol")
         assert orch.get_session(scoped_executor["session_id"])["session_state"] == expected
         assert outcome["to_role"] == "implementation_executor"
         assert lifecycle.monitoring_view(scope, scoped_task["task_id"])["human_acceptance"] == "not_requested"

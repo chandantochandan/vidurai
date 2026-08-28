@@ -69,7 +69,7 @@ def test_completion_review_and_human_acceptance_remain_distinct(tmp_path):
         "criterion-b": [completion["handoff"]["content"]["observed_evidence_refs"][0]],
     }
     workflow.submit_review(
-        reviewer["session_id"], completion["reviewer_handoff"]["handoff_id"],
+        reviewer["client_id"], reviewer["session_id"], completion["reviewer_handoff"]["handoff_id"],
         {"result": "pass", "acceptance_criteria_mapping": {"criterion-a": {"status": "pass"}, "criterion-b": {"status": "verified"}}},
         "reviewer",
     )

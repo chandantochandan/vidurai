@@ -96,10 +96,48 @@ class WorkLifecycleService:
         h=self.orch.get_handoff(handoff_id)
         if not h or h['handoff_type']!='work_completion': raise ValueError('work completion handoff required')
         c=h['content']; return {'task':c['task'],'implementation_delta':c['observed_evidence_refs'],'claim_vs_observed':{'claim':c['agent_claim'],'gaps':c['evidence_gaps']},'acceptance_criteria_evidence':c.get('acceptance_criteria_evidence',{}),'tests':c['test_evidence'],'task_health':c['task_health'],'do_not_reopen_without_evidence':True,'baseline_delta_only':bool(reviewer_session_id and self.orch.get_session(reviewer_session_id))}
-    def submit_review(self, session_id: str, reviewer_handoff_id: str, review: Dict[str,Any], provenance: str) -> Dict[str,Any]:
+
+    def establish_reviewer_session(self, project: str, task_id: str, reviewer_role: str, handoff_id: str, reviewer_client_id: str, reviewer_agent_identity: str) -> Dict[str, Any]:
+        if reviewer_role != 'senior_engineering_reviewer':
+            raise ValueError('only senior_engineering_reviewer can be established')
+        scope = self.orch.resolve_scope(project)
+        h = self.orch.get_handoff(handoff_id)
+        if not h or h['handoff_type'] != 'review' or h['project_scope'] != scope or h['task_id'] != task_id:
+            raise ValueError('invalid reviewer handoff for the given project and task')
+        if h['to_role'] != reviewer_role:
+            raise ValueError('handoff must be routed to the requested reviewer role')
+        if h['status'] != 'ready':
+            raise ValueError('handoff is not ready')
+
+        with self.db.get_connection_for_reading() as conn:
+            rows = conn.execute(
+                "SELECT session_id FROM agent_sessions WHERE client_id=? AND project_scope=? AND task_id=? AND role=? AND session_state!='closed'",
+                (reviewer_client_id, scope, task_id, reviewer_role)
+            ).fetchall()
+
+        if len(rows) > 1:
+            raise ValueError('ambiguous valid reviewer sessions exist')
+        elif len(rows) == 1:
+            return self.orch.get_session(rows[0]['session_id'])
+        else:
+            return self.orch.start_session(reviewer_client_id, reviewer_agent_identity, reviewer_role, scope, task_id)
+    def submit_review(self, client_id: str, session_id: str, reviewer_handoff_id: str, review: Dict[str,Any], provenance: str) -> Dict[str,Any]:
         s=self.orch.get_session(session_id); h=self.orch.get_handoff(reviewer_handoff_id)
         if not s or not h or h['handoff_type'] != 'review' or not h['content'].get('completion_handoff_id'):
             raise ValueError('reviewer session and active reviewer handoff required')
+
+        # Hardened authorization
+        if s.get('client_id') != client_id:
+            raise ValueError('caller is not authorized for the supplied session')
+        if s.get('role') != 'senior_engineering_reviewer':
+            raise ValueError('only a senior_engineering_reviewer session can submit a review')
+        if h['project_scope'] != s.get('project_scope') or h['task_id'] != s.get('task_id'):
+            raise ValueError('handoff project and task must match reviewer session')
+        if h['to_role'] != 'senior_engineering_reviewer':
+            raise ValueError('handoff must be routed to senior_engineering_reviewer')
+        if s.get('session_state') == 'closed':
+            raise ValueError('session is closed')
+
         if h['status'] not in {'ready','acknowledged'}: raise ValueError('reviewer handoff is stale or already consumed')
         completion_handoff_id = h['content']['completion_handoff_id']
         completion = self.orch.get_handoff(completion_handoff_id)
