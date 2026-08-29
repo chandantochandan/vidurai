@@ -1786,6 +1786,17 @@ def mcp_gateway(client_id):
     from vidurai.daemon.mcp.gateway import MCPGateway
     import anyio
     
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.storage.migrations import check_schema_compatibility, MigrationError
+    try:
+        db = MemoryDatabase()
+        with db.get_connection_for_reading() as conn:
+            check_schema_compatibility(conn)
+    except Exception as e:
+        import sys
+        sys.stderr.write(f"Schema Preflight Error: {e}\n")
+        sys.exit(1)
+    
     gateway = MCPGateway(client_id=client_id, token=token)
     try:
         anyio.run(gateway.run)
