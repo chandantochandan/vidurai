@@ -98,6 +98,9 @@ class WorkLifecycleService:
         c=h['content']; return {'task':c['task'],'implementation_delta':c['observed_evidence_refs'],'claim_vs_observed':{'claim':c['agent_claim'],'gaps':c['evidence_gaps']},'acceptance_criteria_evidence':c.get('acceptance_criteria_evidence',{}),'tests':c['test_evidence'],'task_health':c['task_health'],'do_not_reopen_without_evidence':True,'baseline_delta_only':bool(reviewer_session_id and self.orch.get_session(reviewer_session_id))}
 
     def establish_reviewer_session(self, project: str, task_id: str, reviewer_role: str, handoff_id: str, reviewer_client_id: str, reviewer_agent_identity: str) -> Dict[str, Any]:
+        from vidurai.core.preflight import assert_preflight
+        assert_preflight(self.db)
+        
         if reviewer_role != 'senior_engineering_reviewer':
             raise ValueError('only senior_engineering_reviewer can be established')
         scope = self.orch.resolve_scope(project)

@@ -640,23 +640,6 @@ def get_current_version(conn: sqlite3.Connection) -> int:
     except sqlite3.OperationalError:
         return 0
 
-def check_schema_compatibility(conn: sqlite3.Connection) -> None:
-    """
-    Preflight check to ensure runtime/database schema compatibility prior to invoking agents.
-    Raises MigrationError if the schema does not match the target schema version.
-    """
-    current_version = get_current_version(conn)
-    if current_version != TARGET_SCHEMA_VERSION:
-        if current_version > TARGET_SCHEMA_VERSION:
-            raise FutureVersionError(
-                f"Database schema version {current_version} is newer than supported version "
-                f"{TARGET_SCHEMA_VERSION}. Please upgrade Vidurai."
-            )
-        else:
-            raise MigrationError(
-                f"Database schema version {current_version} is older than required version "
-                f"{TARGET_SCHEMA_VERSION}. Please run migrations before invoking agents."
-            )
 
 def run_migrations(conn: sqlite3.Connection):
     """

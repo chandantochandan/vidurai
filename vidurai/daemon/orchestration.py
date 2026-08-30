@@ -117,6 +117,9 @@ class OrchestrationService:
         return result
 
     def start_session(self, client_id: str, agent_identity: str, role: str, project_scope: str, task_id: Optional[str] = None) -> Dict[str, Any]:
+        from vidurai.core.preflight import assert_preflight
+        assert_preflight(self.db)
+        
         scope = self.resolve_scope(project_scope)
         if task_id:
             task = self.get_task(task_id)
