@@ -2166,7 +2166,9 @@ def task_intake(project, goal, mode, as_json):
     click.echo(f"Independent review required: {'Yes' if intake['independent_review_required'] else 'No'}")
     click.echo(f"Human decision required now: {'Yes' if intake['human_decision_required_now'] else 'No'}")
     if intake['drag_signals']:
-        click.echo("DRAG: " + "; ".join(signal['code'] for signal in intake['drag_signals']))
+        for signal in intake['drag_signals']:
+            click.echo(f"DRAG: {signal['code']} — {signal['message']}")
+            click.echo(f"  Recommendation: {signal['recommendation']}")
 
 
 @task_group.command("create")

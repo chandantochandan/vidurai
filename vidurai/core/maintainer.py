@@ -163,7 +163,9 @@ class MaintainerService:
                 )
             except (OSError, subprocess.SubprocessError):
                 return None
-            return completed.stdout.strip() if completed.returncode == 0 else None
+            # Preserve the leading status column in `git status --porcelain`.
+            # `.strip()` would turn the first " M path" into "M path".
+            return completed.stdout.rstrip() if completed.returncode == 0 else None
 
         branch = git("branch", "--show-current")
         head = git("rev-parse", "HEAD")
@@ -203,6 +205,77 @@ class MaintainerService:
             result.append(item)
         return result
 
+    @staticmethod
+    def _terminal_decision(content: Dict[str, Any]) -> Optional[str]:
+        """Classify an explicit governed decision, never a free-form claim."""
+        decision = content.get("human_decision", content.get("decision", content.get("decision_delta")))
+        if not isinstance(decision, dict):
+            return None
+        raw = decision.get("decision", decision.get("outcome", decision.get("status", "")))
+        normalized = str(raw).casefold().replace("-", "_").replace(" ", "_")
+        if normalized in {"", "pending", "not_generated", "not_requested"}:
+            return None
+        if any(token in normalized for token in ("reject", "revoke", "declin", "withhold", "fail")):
+            return "rejected"
+        if any(token in normalized for token in ("accept", "approv", "complete", "confirm")):
+            return "accepted"
+        mapping = decision.get("acceptance_criteria_mapping")
+        if isinstance(mapping, dict) and mapping:
+            values = []
+            for value in mapping.values():
+                values.append(str(value.get("status", "")) if isinstance(value, dict) else str(value))
+            if values and all(value.casefold() in {"human_accepted", "accepted", "pass", "passed"} for value in values):
+                return "accepted"
+        return None
+
+    def _decision_resolution(self, scope: str, task_id: str) -> Optional[Dict[str, Any]]:
+        """Return the latest governed terminal decision for a task, if any."""
+        with self.db.get_connection_for_reading() as conn:
+            rows = conn.execute(
+                """SELECT content, created_at FROM handoff_capsules
+                   WHERE project_scope=? AND task_id=? AND handoff_type='decision_delta'
+                   ORDER BY created_at DESC, handoff_id DESC""",
+                (scope, task_id),
+            ).fetchall()
+        for row in rows:
+            resolution = self._terminal_decision(json.loads(row["content"]))
+            if resolution:
+                return {"status": resolution, "at": row["created_at"]}
+        return None
+
+    def _historical_decisions(self, scope: str) -> List[Dict[str, Any]]:
+        """Expose resolved decisions only in detail/debug projections."""
+        entries = []
+        for task in self._tasks(scope):
+            resolution = self._decision_resolution(scope, task["task_id"])
+            if resolution or task["approval_state"] == "completed":
+                entries.append({
+                    "task": task["title"],
+                    "resolution": (resolution or {"status": "completed", "at": task.get("completed_at")})["status"],
+                    "at": (resolution or {"status": "completed", "at": task.get("completed_at")})["at"],
+                })
+        return sorted(entries, key=lambda item: item.get("at") or "", reverse=True)[:8]
+
+    def _deferred_work(self, scope: str) -> List[str]:
+        """Read explicit founder-deferred items from terminal decision deltas."""
+        with self.db.get_connection_for_reading() as conn:
+            rows = conn.execute(
+                """SELECT content FROM handoff_capsules
+                   WHERE project_scope=? AND handoff_type='decision_delta'
+                   ORDER BY created_at DESC, handoff_id DESC""",
+                (scope,),
+            ).fetchall()
+        deferred: List[str] = []
+        for row in rows:
+            content = json.loads(row["content"])
+            decision = content.get("human_decision")
+            if not isinstance(decision, dict) or self._terminal_decision(content) is None:
+                continue
+            for item in decision.get("deferred", []):
+                if isinstance(item, str) and item not in deferred:
+                    deferred.append(item)
+        return deferred
+
     def _task_state(self, scope: str, task: Dict[str, Any]) -> Dict[str, Any]:
         task_id = task["task_id"]
         with self.db.get_connection_for_reading() as conn:
@@ -223,8 +296,14 @@ class MaintainerService:
             ).fetchone()
         health_content = json.loads(health["content"]) if health else {}
         session_states = {row["session_state"] for row in sessions}
+        decision_resolution = self._decision_resolution(scope, task_id)
         if task["approval_state"] == "completed":
             status = "completed"
+        elif decision_resolution:
+            # A terminal decision on the same governed task supersedes an
+            # earlier founder-request handoff.  Keep that request in history,
+            # but never report it as current attention.
+            status = "resolved"
         elif (health and health["status"] == "awaiting_human_decision") or "awaiting_human_decision" in session_states or founder_handoff:
             status = "awaiting_human_decision"
         elif "blocked" in session_states or (health and health["status"] == "blocked"):
@@ -244,13 +323,14 @@ class MaintainerService:
             "health": health_content,
             "health_status": health["status"] if health else None,
             "updated_at": health["updated_at"] if health else None,
+            "decision_resolution": decision_resolution,
         }
 
     def _current_task(self, scope: str) -> Optional[Dict[str, Any]]:
         candidates: List[Dict[str, Any]] = []
         for task in self._tasks(scope):
             state = self._task_state(scope, task)
-            if state["status"] not in {"completed", "draft", "rejected"}:
+            if state["status"] not in {"completed", "resolved", "draft", "rejected"}:
                 candidates.append({**task, "maintainer_state": state})
         if not candidates:
             return None
@@ -376,7 +456,8 @@ class MaintainerService:
             next_action = f"Continue the approved task: {task['title']}."
         else:
             next_action = "No approved task is active. Review accepted state before proposing the next task."
-        accepted_work = next(
+        completed = [task_item["title"] for task_item in self._tasks(scope) if task_item["approval_state"] == "completed"][:5]
+        accepted_work = completed or next(
             (
                 value
                 for value in (
@@ -390,11 +471,11 @@ class MaintainerService:
         )
         if not isinstance(accepted_work, list):
             accepted_work = [accepted_work]
-        completed = [task_item["title"] for task_item in self._tasks(scope) if task_item["approval_state"] == "completed"][:5]
         return {
             "identity": {"name": self._display_name(item), "scope": scope, "mission": content.get("mission"), "repository": repository.get("repository")},
             "accepted_project_truth": accepted_state,
             "ai_claims": self._ai_claims(scope, task["task_id"] if task else None),
+            "historical_decisions": self._historical_decisions(scope),
             "repository_evidence": repository,
             "current_state": {
                 "phase": _first((accepted_state.get("current_phase"), accepted_state.get("current_milestone"), accepted_state.get("current_accepted_project_state", {}).get("current_phase"), content.get("current_roadmap", {}).get("phase"))),
@@ -402,6 +483,7 @@ class MaintainerService:
                 "task_status": current_status,
                 "recent_accepted_work": accepted_work,
                 "completed_tasks": completed,
+                "deferred_work": self._deferred_work(scope),
             },
             "human_attention": human_attention,
             "next_action": next_action,
@@ -444,6 +526,7 @@ class MaintainerService:
         if review_required:
             capabilities.append("independent review")
         signals = self.drag_signals(scope, {
+            "proposes_reopen": any(term in normalized_goal for term in ("reopen", "reconsider", "redesign")),
             "research_requested": "research" in normalized_goal,
             "direction_exists": restore_existing,
             "restore_existing": restore_existing,
@@ -548,6 +631,8 @@ def render_snapshot(snapshot: Dict[str, Any], verbose: bool = False) -> str:
         lines.append("Recent accepted work: " + "; ".join(str(item) for item in current["recent_accepted_work"][:3]))
     elif current.get("completed_tasks"):
         lines.append("Recently completed: " + "; ".join(current["completed_tasks"][:3]))
+    if current.get("deferred_work"):
+        lines.append("Deferred: " + "; ".join(current["deferred_work"][:3]))
     if snapshot.get("ai_claims"):
         lines.append("AI claims: " + "; ".join(item["summary"] for item in snapshot["ai_claims"][:2]))
     attention = snapshot["human_attention"]

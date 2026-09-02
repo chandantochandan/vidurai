@@ -86,6 +86,11 @@ def test_snapshot_keeps_repository_evidence_distinct_from_accepted_truth(tmp_pat
     assert "Founder acceptance" not in render_snapshot(snapshot)
     assert db.db_path
 
+    (tmp_path / "alpha" / "README.md").write_text("dirty repository evidence\n")
+    dirty = service.snapshot("alpha")["repository_evidence"]
+    assert dirty["clean"] is False
+    assert dirty["changed_files"] == ["README.md"]
+
 
 def test_intake_is_deterministic_and_founder_override_wins(tmp_path):
     _, service, _ = _service(tmp_path)
@@ -100,6 +105,8 @@ def test_intake_is_deterministic_and_founder_override_wins(tmp_path):
     assert risky["independent_review_required"] is True
     assert override["recommended_execution_mode"] == "LEAN"
     assert override["why"] == "Founder-selected execution mode override."
+    reopening = service.task_intake("alpha", "Reconsider the accepted architecture before this fix.")
+    assert "REOPENING_ACCEPTED_DECISION" in {signal["code"] for signal in reopening["drag_signals"]}
 
 
 def test_project_policy_can_require_strict_intake(tmp_path):
@@ -174,6 +181,54 @@ def test_drag_signals_and_human_friendly_rendering(tmp_path):
     technical = json.dumps(snapshot)
     assert "task_id" not in normal
     assert "repository_evidence" in technical
+
+
+def test_current_human_attention_uses_latest_governed_resolution(tmp_path):
+    db, service, orchestration = _service(tmp_path)
+    task = orchestration.create_task("alpha", "Historical research", "Research a bounded direction", "research_narrative", [], [], [], [], "test")
+    orchestration.approve_task(task["task_id"], "founder")
+    # The old request is genuine while no decision has been recorded.
+    orchestration.create_handoff(
+        "decision_delta", "alpha", "founder", {"human_decision": {"status": "pending"}}, "research packet", task["task_id"]
+    )
+    unresolved = service.snapshot("alpha")
+    assert unresolved["current_state"]["task"]["title"] == "Historical research"
+    assert unresolved["human_attention"][0]["kind"] == "founder_decision"
+
+    # A later governed acceptance resolves—not deletes—the older request.
+    orchestration.create_handoff(
+        "decision_delta", "alpha", "implementation_executor", {"authority": "founder", "human_decision": {"decision": "accepted"}}, "founder decision", task["task_id"]
+    )
+    resolved = service.snapshot("alpha")
+    assert resolved["current_state"]["task"] is None
+    assert not resolved["human_attention"]
+    assert resolved["historical_decisions"][0]["task"] == "Historical research"
+    assert resolved["historical_decisions"][0]["resolution"] == "accepted"
+    alpha_next = next(item for item in service.next_actions() if item["project"] == "Alpha")
+    assert alpha_next["next_action"].startswith("No approved task")
+    assert service.continuation("alpha")["task"] is None
+
+
+def test_completed_accepted_and_cross_project_decisions_do_not_leak(tmp_path):
+    db, service, orchestration = _service(tmp_path)
+    alpha = orchestration.create_task("alpha", "Alpha accepted", "Done", "implementation_executor", [], [], [], [], "test")
+    beta = orchestration.create_task("beta", "Beta pending", "Needs founder", "implementation_executor", [], [], [], [], "test")
+    orchestration.approve_task(alpha["task_id"], "founder")
+    orchestration.approve_task(beta["task_id"], "founder")
+    orchestration.create_handoff(
+        "decision_delta", "alpha", "implementation_executor", {"authority": "founder", "human_decision": {"decision": "human_accepted"}}, "acceptance", alpha["task_id"]
+    )
+    db._enqueue("UPDATE governed_tasks SET approval_state='completed', completed_at=CURRENT_TIMESTAMP WHERE task_id=?", (alpha["task_id"],)).result()
+    orchestration.create_handoff(
+        "decision_delta", "beta", "founder", {"human_decision": {"status": "pending"}}, "pending", beta["task_id"]
+    )
+
+    alpha_snapshot = service.snapshot("alpha")
+    beta_snapshot = service.snapshot("beta")
+    assert alpha_snapshot["current_state"]["task"] is None
+    assert not alpha_snapshot["human_attention"]
+    assert beta_snapshot["human_attention"][0]["kind"] == "founder_decision"
+    assert "Beta pending" not in json.dumps(alpha_snapshot)
 
 
 def test_cli_maintainer_commands(tmp_path, monkeypatch):
