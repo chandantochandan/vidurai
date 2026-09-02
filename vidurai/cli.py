@@ -326,7 +326,10 @@ def stop():
 
 
 @cli.command()
-def status():
+@click.argument('project', required=False)
+@click.option('--json', 'as_json', is_flag=True, help='Show the Maintainer projection as JSON.')
+@click.option('--verbose', is_flag=True, help='Include the evidence-boundary explanation.')
+def status(project, as_json, verbose):
     """Show Vidurai Guardian daemon status.
 
     Displays:
@@ -338,6 +341,16 @@ def status():
     Examples:
         vidurai status                # Check daemon status
     """
+    if project:
+        from vidurai.storage.database import MemoryDatabase
+        from vidurai.core.maintainer import MaintainerService, render_snapshot
+        snapshot = MaintainerService(MemoryDatabase()).snapshot(project)
+        click.echo(json.dumps(snapshot, indent=2, ensure_ascii=False) if as_json else render_snapshot(snapshot, verbose=verbose))
+        return
+
+    if as_json or verbose:
+        raise click.UsageError('--json and --verbose require a project, for example: vidurai status ikhalsa')
+
     is_running, pid = _is_daemon_running()
 
     if not is_running:
@@ -374,6 +387,57 @@ def status():
 
     click.echo(f"   Log: {LOG_FILE}")
     click.echo(f"   PID file: {PID_FILE}")
+
+
+@cli.command('projects')
+@click.option('--json', 'as_json', is_flag=True, help='Show detailed project data as JSON.')
+@click.option('--verbose', is_flag=True, help='Include evidence-boundary explanations.')
+def projects(as_json, verbose):
+    """Show the founder-facing dashboard for maintained projects."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.core.maintainer import MaintainerService, render_snapshot
+
+    snapshots = MaintainerService(MemoryDatabase()).projects()
+    if as_json:
+        click.echo(json.dumps(snapshots, indent=2, ensure_ascii=False))
+        return
+    if not snapshots:
+        click.echo('No maintained projects are registered.')
+        return
+    for index, snapshot in enumerate(snapshots):
+        if index:
+            click.echo()
+        click.echo(render_snapshot(snapshot, verbose=verbose))
+
+
+@cli.command('continue')
+@click.argument('project')
+@click.option('--json', 'as_json', is_flag=True, help='Show the continuation capsule as JSON.')
+def continue_project(project, as_json):
+    """Produce a compact, model-neutral continuation capsule."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.core.maintainer import MaintainerService, render_continuation
+
+    capsule = MaintainerService(MemoryDatabase()).continuation(project)
+    click.echo(json.dumps(capsule, indent=2, ensure_ascii=False) if as_json else render_continuation(capsule))
+
+
+@cli.command('next')
+@click.option('--json', 'as_json', is_flag=True, help='Show detailed next actions as JSON.')
+def next_actions(as_json):
+    """Show active, blocked, and founder-attention work across projects."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.core.maintainer import MaintainerService
+
+    items = MaintainerService(MemoryDatabase()).next_actions()
+    if as_json:
+        click.echo(json.dumps(items, indent=2, ensure_ascii=False))
+        return
+    for item in items:
+        click.echo(f"{item['project']} — {item['health'].upper()}")
+        click.echo(f"  Next: {item['next_action']}")
+        if item['human_attention'] != 'None':
+            click.echo(f"  Human attention: {item['human_attention']}")
 
 
 @cli.command()
@@ -2078,7 +2142,31 @@ def state_alias(project, alias, provenance):
 
 @cli.group("task")
 def task_group():
-    """CTX-01 explicit governed task administration."""
+    """Task intake plus explicit governed task administration."""
+
+
+@task_group.command("intake")
+@click.argument("project")
+@click.argument("goal")
+@click.option("--mode", type=click.Choice(["auto", "lean", "guarded", "strict"], case_sensitive=False), default="auto", show_default=True)
+@click.option("--json", "as_json", is_flag=True, help="Show detailed intake data as JSON.")
+def task_intake(project, goal, mode, as_json):
+    """Recommend the minimum sufficient execution path; this creates no task."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.core.maintainer import MaintainerService
+
+    intake = MaintainerService(MemoryDatabase()).task_intake(project, goal, mode.lower())
+    if as_json:
+        click.echo(json.dumps(intake, indent=2, ensure_ascii=False))
+        return
+    click.echo(f"Task: {intake['understood_goal']}")
+    click.echo(f"Recommendation: {intake['recommended_execution_mode']} — {intake['why']}")
+    click.echo("Capabilities: " + ", ".join(intake['capabilities']))
+    click.echo(f"Research required: {'Yes' if intake['research_required'] else 'No'}")
+    click.echo(f"Independent review required: {'Yes' if intake['independent_review_required'] else 'No'}")
+    click.echo(f"Human decision required now: {'Yes' if intake['human_decision_required_now'] else 'No'}")
+    if intake['drag_signals']:
+        click.echo("DRAG: " + "; ".join(signal['code'] for signal in intake['drag_signals']))
 
 
 @task_group.command("create")
