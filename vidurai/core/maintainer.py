@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import json
 import subprocess
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from vidurai.daemon.orchestration import OrchestrationService
+from vidurai.daemon.capsules.contract_service import ContractService
+from vidurai.daemon.capsules.contracts import ContractType
 from vidurai.daemon.project_drag import ProjectDragService
 from vidurai.storage.database import MemoryDatabase
 
@@ -49,11 +52,13 @@ class MaintainerService:
         self,
         db: MemoryDatabase,
         run_command: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+        checkout_root: Optional[Path] = None,
     ) -> None:
         self.db = db
         self.orchestration = OrchestrationService(db)
         self.drag = ProjectDragService(db)
         self._run_command = run_command
+        self._checkout_root = checkout_root or Path("/Users/chandan/Developer")
 
     # ------------------------------------------------------------------
     # Identity and evidence
@@ -126,7 +131,89 @@ class MaintainerService:
                 return str(canonical)
         return None
 
-    def repository_evidence(self, repository: Optional[str]) -> Dict[str, Any]:
+    def _git(self, repository: Path, *args: str) -> Optional[str]:
+        try:
+            completed = self._run_command(
+                ["git", "-C", str(repository), *args],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return completed.stdout.rstrip() if completed.returncode == 0 else None
+
+    def _repository_identity_candidates(self, project: Dict[str, Any]) -> List[Dict[str, str]]:
+        """Find local checkout candidates from remote identity, never directory name."""
+        identity = str(project["content"].get("project_identity", project["scope"])).casefold()
+        if not self._checkout_root.exists():
+            return []
+        candidates: List[Dict[str, str]] = []
+        for child in sorted(self._checkout_root.iterdir(), key=lambda value: value.name.casefold()):
+            if not (child / ".git").exists():
+                continue
+            remote = self._git(child, "remote", "get-url", "origin")
+            if not remote:
+                continue
+            normalized = remote.removesuffix(".git").replace(":", "/").rstrip("/").casefold()
+            remote_name = normalized.rsplit("/", 1)[-1]
+            if remote_name == identity:
+                candidates.append({"repository": str(child), "remote": remote})
+        return candidates
+
+    def resolve_repository_identity(self, project: str) -> Dict[str, Any]:
+        """Resolve a missing canonical repository only from a unique Git remote match."""
+        item = self._project(project)
+        recorded = self._repository_path(item["content"])
+        if recorded:
+            return {"status": "recorded", "repository": recorded, "candidates": []}
+        candidates = self._repository_identity_candidates(item)
+        if len(candidates) == 1:
+            return {"status": "proven", "repository": candidates[0]["repository"], "remote": candidates[0]["remote"], "candidates": candidates}
+        return {
+            "status": "blocked" if candidates else "unresolved",
+            "repository": None,
+            "candidates": candidates,
+            "reason": "Multiple remote-identity matches require a founder choice." if len(candidates) > 1 else "No local checkout is proven by project and Git remote identity.",
+        }
+
+    def record_repository_identity(self, project: str) -> Dict[str, Any]:
+        """Persist a uniquely proven repository path as a versioned project-contract fact."""
+        item = self._project(project)
+        resolution = self.resolve_repository_identity(item["scope"])
+        if resolution["status"] == "recorded":
+            return resolution
+        if resolution["status"] != "proven":
+            raise ValueError(resolution["reason"])
+        contracts = ContractService(self.db)
+        contract = contracts.get_active_contract(ContractType.PROJECT, item["scope"])
+        if not contract:
+            raise ValueError("No active project contract can record the repository identity.")
+        content = dict(item["content"])
+        content["canonical_repository"] = resolution["repository"]
+        content["canonical_repository_remote"] = resolution["remote"]
+        contracts.supersede_contract(
+            contract.contract_id,
+            content,
+            "founder",
+            "Maintainer reconciliation: uniquely proven local Git remote identity.",
+        )
+        return {**resolution, "status": "recorded"}
+
+    def _working_baseline(self, scope: str) -> Optional[Dict[str, Any]]:
+        with self.db.get_connection_for_reading() as conn:
+            row = conn.execute(
+                """SELECT source_id, metadata, observed_at FROM work_evidence_links
+                   WHERE project_scope=? AND source_type='repository_working_baseline'
+                     AND status='linked' ORDER BY observed_at DESC, link_id DESC LIMIT 1""",
+                (scope,),
+            ).fetchone()
+        if not row:
+            return None
+        return {"source_id": row["source_id"], "observed_at": row["observed_at"], **json.loads(row["metadata"])}
+
+    def repository_evidence(self, repository: Optional[str], scope: Optional[str] = None) -> Dict[str, Any]:
         """Read Git state only.  Failures are evidence-unavailable, never errors."""
         result: Dict[str, Any] = {
             "kind": "repository_evidence",
@@ -137,6 +224,7 @@ class MaintainerService:
             "head": None,
             "clean": None,
             "changed_files": [],
+            "changed_file_count": 0,
             "latest_commit": None,
             "note": "Repository evidence does not establish founder acceptance.",
         }
@@ -152,36 +240,85 @@ class MaintainerService:
             result["note"] = "Repository path exists, but Git metadata is unavailable."
             return result
 
-        def git(*args: str) -> Optional[str]:
-            try:
-                completed = self._run_command(
-                    ["git", "-C", str(root), *args],
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                    timeout=5,
-                )
-            except (OSError, subprocess.SubprocessError):
-                return None
-            # Preserve the leading status column in `git status --porcelain`.
-            # `.strip()` would turn the first " M path" into "M path".
-            return completed.stdout.rstrip() if completed.returncode == 0 else None
-
-        branch = git("branch", "--show-current")
-        head = git("rev-parse", "HEAD")
-        porcelain = git("status", "--porcelain")
-        latest = git("log", "-1", "--format=%s")
+        branch = self._git(root, "branch", "--show-current")
+        head = self._git(root, "rev-parse", "HEAD")
+        porcelain = self._git(root, "status", "--porcelain")
+        latest = self._git(root, "log", "-1", "--format=%s")
+        remote = self._git(root, "remote", "get-url", "origin")
+        changed_files = [line[3:] for line in (porcelain or "").splitlines() if len(line) > 3]
         result.update(
             {
                 "git_repository": head is not None,
                 "branch": branch or "detached",
                 "head": head,
                 "clean": porcelain == "" if porcelain is not None else None,
-                "changed_files": [line[3:] for line in (porcelain or "").splitlines()[:12] if len(line) > 3],
+                "remote": remote,
+                "changed_files": changed_files[:12],
+                "changed_file_count": len(changed_files),
                 "latest_commit": latest,
             }
         )
+        if scope:
+            baseline = self._working_baseline(scope)
+            result["working_baseline"] = baseline
+            if baseline:
+                baseline_head = baseline.get("head")
+                commits = self._git(root, "rev-list", "--count", f"{baseline_head}..{head}") if baseline_head and head else None
+                result["commits_since_baseline"] = int(commits) if commits and commits.isdigit() else None
+                baseline_files = list(baseline.get("changed_files", []))
+                current_state = {"head": head, "branch": branch or "detached", "changed_files": changed_files}
+                result["activity_detected"] = current_state != {"head": baseline.get("head"), "branch": baseline.get("branch"), "changed_files": baseline_files}
+                if result["commits_since_baseline"]:
+                    committed_files = self._git(root, "diff", "--name-only", f"{baseline_head}..{head}") or ""
+                    result["changed_files"] = list(dict.fromkeys(changed_files + committed_files.splitlines()))[:12]
+            else:
+                result["commits_since_baseline"] = None
+                result["activity_detected"] = bool(changed_files)
         return result
+
+    def reconcile(self, project: str, confirm: bool = False) -> Dict[str, Any]:
+        """Inspect repository delta; confirmation records evidence only, never acceptance."""
+        item = self._project(project)
+        resolution = self.resolve_repository_identity(item["scope"])
+        if resolution["status"] == "blocked":
+            return {"project": self._display_name(item), "status": "blocked", "repository_identity": resolution, "confirmed": False}
+        repository = resolution.get("repository") or self._repository_path(item["content"])
+        evidence = self.repository_evidence(repository, item["scope"])
+        result: Dict[str, Any] = {
+            "project": self._display_name(item),
+            "status": "preview",
+            "repository_identity": resolution,
+            "repository_evidence": evidence,
+            "accepted_truth_changed": False,
+            "confirmed": False,
+        }
+        if not confirm:
+            return result
+        if resolution["status"] == "proven":
+            resolution = self.record_repository_identity(item["scope"])
+            repository = resolution["repository"]
+            evidence = self.repository_evidence(repository, item["scope"])
+        if not evidence.get("git_repository"):
+            raise ValueError("A Git repository is required to record a working baseline.")
+        metadata = {
+            "repository": repository,
+            "branch": evidence["branch"],
+            "head": evidence["head"],
+            "changed_files": evidence["changed_files"],
+            "changed_file_count": evidence["changed_file_count"],
+        }
+        self.db._enqueue(
+            """INSERT INTO work_evidence_links(link_id, project_scope, task_id, session_id, source_type, source_id, metadata, material_change, status, provenance)
+               VALUES (?, ?, NULL, NULL, 'repository_working_baseline', ?, ?, 0, 'linked', ?)""",
+            (str(uuid.uuid4()), item["scope"], evidence["head"] or "no-head", json.dumps(metadata, sort_keys=True), "founder-confirmed maintainer reconciliation"),
+        ).result()
+        return {
+            **result,
+            "status": "recorded",
+            "repository_identity": resolution,
+            "repository_evidence": self.repository_evidence(repository, item["scope"]),
+            "confirmed": True,
+        }
 
     # ------------------------------------------------------------------
     # Existing governed state projections
@@ -243,11 +380,36 @@ class MaintainerService:
                 return {"status": resolution, "at": row["created_at"]}
         return None
 
+    def _project_level_task_resolution(self, scope: str, task: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Recognise a later project-level governed decision that names this task.
+
+        Some early pilot records wrote a founder decision at project scope while
+        retaining a task-scoped review handoff.  The later decision is preserved
+        as history, but it must supersede the old actionable projection.
+        """
+        short_title = task["title"].split("—", 1)[0].strip().casefold()
+        with self.db.get_connection_for_reading() as conn:
+            rows = conn.execute(
+                """SELECT content, created_at FROM handoff_capsules
+                   WHERE project_scope=? AND task_id IS NULL AND handoff_type='decision_delta'
+                   ORDER BY created_at DESC, handoff_id DESC""",
+                (scope,),
+            ).fetchall()
+        for row in rows:
+            content = json.loads(row["content"])
+            accepted = content.get("accepted")
+            if not isinstance(accepted, dict):
+                continue
+            names = {str(key).casefold() for key in accepted}
+            if task["task_id"].casefold() in names or short_title in names:
+                return {"status": "accepted", "at": row["created_at"], "source": "project_decision"}
+        return None
+
     def _historical_decisions(self, scope: str) -> List[Dict[str, Any]]:
         """Expose resolved decisions only in detail/debug projections."""
         entries = []
         for task in self._tasks(scope):
-            resolution = self._decision_resolution(scope, task["task_id"])
+            resolution = self._decision_resolution(scope, task["task_id"]) or self._project_level_task_resolution(scope, task)
             if resolution or task["approval_state"] == "completed":
                 entries.append({
                     "task": task["title"],
@@ -296,7 +458,7 @@ class MaintainerService:
             ).fetchone()
         health_content = json.loads(health["content"]) if health else {}
         session_states = {row["session_state"] for row in sessions}
-        decision_resolution = self._decision_resolution(scope, task_id)
+        decision_resolution = self._decision_resolution(scope, task_id) or self._project_level_task_resolution(scope, task)
         if task["approval_state"] == "completed":
             status = "completed"
         elif decision_resolution:
@@ -326,6 +488,14 @@ class MaintainerService:
             "decision_resolution": decision_resolution,
         }
 
+    @staticmethod
+    def _explicit_activation(task: Dict[str, Any]) -> bool:
+        try:
+            provenance = json.loads(task.get("source_provenance", ""))
+        except (TypeError, json.JSONDecodeError):
+            return False
+        return provenance.get("kind") == "maintainer_task_activation"
+
     def _current_task(self, scope: str) -> Optional[Dict[str, Any]]:
         candidates: List[Dict[str, Any]] = []
         for task in self._tasks(scope):
@@ -334,6 +504,12 @@ class MaintainerService:
                 candidates.append({**task, "maintainer_state": state})
         if not candidates:
             return None
+        # A founder explicitly activated task is the current human work item.
+        # It supersedes old nonterminal pilot records in this projection without
+        # deleting or rewriting their governed history.
+        explicitly_activated = [task for task in candidates if self._explicit_activation(task)]
+        if explicitly_activated:
+            return max(explicitly_activated, key=lambda task: (task.get("created_at") or "", task["task_id"]))
         priority = {
             "awaiting_human_decision": 0,
             "blocked": 1,
@@ -429,7 +605,8 @@ class MaintainerService:
         scope, content = item["scope"], item["content"]
         accepted_state = self.orchestration.get_current_state(scope) or {}
         task = self._current_task(scope)
-        repository = self.repository_evidence(self._repository_path(content))
+        repository_resolution = self.resolve_repository_identity(scope)
+        repository = self.repository_evidence(repository_resolution.get("repository") or self._repository_path(content), scope)
         signals = self.drag_signals(scope)
         current_status = task["maintainer_state"]["status"] if task else "idle"
         human_attention: List[Dict[str, str]] = []
@@ -440,12 +617,15 @@ class MaintainerService:
         for signal in signals:
             if signal["code"] in {"GENUINE_HUMAN_DECISION", "SCOPE_EXPANSION"}:
                 human_attention.append({"kind": signal["code"].lower(), "summary": signal["message"]})
+        repository_activity = bool(repository.get("activity_detected"))
         if current_status == "blocked":
             health = "blocked"
         elif human_attention or signals or current_status in {"awaiting_review", "change_required"}:
             health = "attention"
         elif task:
-            health = "normal"
+            health = "working"
+        elif repository_activity:
+            health = "untracked_work"
         else:
             health = "idle"
         if current_status == "awaiting_human_decision":
@@ -454,6 +634,8 @@ class MaintainerService:
             next_action = "Resolve the recorded blocker before continuing work."
         elif task:
             next_action = f"Continue the approved task: {task['title']}."
+        elif repository_activity:
+            next_action = "Reconcile the repository evidence or start an explicitly governed task."
         else:
             next_action = "No approved task is active. Review accepted state before proposing the next task."
         completed = [task_item["title"] for task_item in self._tasks(scope) if task_item["approval_state"] == "completed"][:5]
@@ -477,6 +659,7 @@ class MaintainerService:
             "ai_claims": self._ai_claims(scope, task["task_id"] if task else None),
             "historical_decisions": self._historical_decisions(scope),
             "repository_evidence": repository,
+            "repository_identity": repository_resolution,
             "current_state": {
                 "phase": _first((accepted_state.get("current_phase"), accepted_state.get("current_milestone"), accepted_state.get("current_accepted_project_state", {}).get("current_phase"), content.get("current_roadmap", {}).get("phase"))),
                 "task": task,
@@ -537,6 +720,7 @@ class MaintainerService:
             "constraints": content.get("development_constraints", []) + content.get("content_or_domain_rules", []),
             "forbidden_changes": content.get("forbidden_changes", []),
         }
+        reopening = any(signal["code"] == "REOPENING_ACCEPTED_DECISION" for signal in signals)
         return {
             "project": {"name": self._display_name(item), "scope": scope},
             "understood_goal": goal,
@@ -544,6 +728,7 @@ class MaintainerService:
             "missing_information": ["Founder decision required before direction can be selected."] if human_required else [],
             "risk": "high" if high_risk else ("editorial" if editorial else "low"),
             "recommended_execution_mode": recommendation.upper(),
+            "disposition": "CONTINUE_ACCEPTED_DIRECTION" if reopening else "START_NEW_TASK",
             "why": reason,
             "capabilities": capabilities,
             "research_required": research_required,
@@ -557,6 +742,32 @@ class MaintainerService:
             },
             "drag_signals": signals,
         }
+
+    def start_task(self, project: str, goal: str, mode: str = "auto") -> Dict[str, Any]:
+        """Create and approve a founder-confirmed current task without launching an agent."""
+        intake = self.task_intake(project, goal, mode)
+        if intake["human_decision_required_now"]:
+            raise ValueError("This goal needs a founder direction decision before it can become a task.")
+        context = intake["minimum_context_package"]
+        provenance = json.dumps({
+            "kind": "maintainer_task_activation",
+            "confirmed_by": "founder",
+            "execution_mode": intake["recommended_execution_mode"],
+            "disposition": intake["disposition"],
+        }, sort_keys=True)
+        task = self.orchestration.create_task(
+            intake["project"]["scope"],
+            goal,
+            goal,
+            "implementation_executor",
+            [goal],
+            ["Complete the founder-approved goal while preserving recorded constraints."],
+            context["constraints"] + [f"Selected execution mode: {intake['recommended_execution_mode']}"],
+            context["do_not_reopen"],
+            provenance,
+        )
+        approved = self.orchestration.approve_task(task["task_id"], "founder")
+        return {"task": approved, "intake": intake, "agent_started": False}
 
     def continuation(self, project: str) -> Dict[str, Any]:
         snapshot = self.snapshot(project)
@@ -589,6 +800,7 @@ class MaintainerService:
             "accepted_direction": snapshot["accepted_project_truth"],
             "current_repository_state": snapshot["repository_evidence"],
             "work_completed": activity,
+            "repository_delta": snapshot["repository_evidence"],
             "remaining_work": remaining,
             "known_blockers": [entry["summary"] for entry in snapshot["human_attention"] if entry["kind"] == "blocker"],
             "do_not_reopen": snapshot["no_drift"][:6],
@@ -609,7 +821,7 @@ class MaintainerService:
                 "next_action": snapshot["next_action"],
                 "human_attention": "; ".join(item["summary"] for item in snapshot["human_attention"]) or "None",
             })
-        order = {"blocked": 0, "attention": 1, "normal": 2, "idle": 3}
+        order = {"blocked": 0, "attention": 1, "working": 2, "untracked_work": 3, "idle": 4}
         return sorted(items, key=lambda item: (order[item["health"]], item["project"].casefold()))
 
 
@@ -617,7 +829,7 @@ def render_snapshot(snapshot: Dict[str, Any], verbose: bool = False) -> str:
     """Founder-oriented rendering; identifiers remain in JSON/debug output only."""
     identity = snapshot["identity"]
     current = snapshot["current_state"]
-    lines = [f"{identity['name']} — {snapshot['health'].upper()}"]
+    lines = [f"{identity['name']} — {snapshot['health'].replace('_', ' ').upper()}"]
     if identity.get("mission"):
         lines.append(identity["mission"])
     if current.get("phase"):
@@ -627,6 +839,12 @@ def render_snapshot(snapshot: Dict[str, Any], verbose: bool = False) -> str:
         lines.append(f"Current task: {task['title']} ({current['task_status'].replace('_', ' ')})")
     else:
         lines.append("Current task: No approved task is active.")
+    repository = snapshot["repository_evidence"]
+    if snapshot["health"] == "untracked_work":
+        if repository.get("changed_file_count"):
+            lines.append(f"Ungoverned repository activity: {repository['changed_file_count']} uncommitted change(s) are evidence only and have not been accepted as project truth.")
+        elif repository.get("commits_since_baseline"):
+            lines.append(f"Ungoverned repository activity: {repository['commits_since_baseline']} commit(s) since the recorded working baseline are evidence only and have not been accepted as project truth.")
     if current.get("recent_accepted_work"):
         lines.append("Recent accepted work: " + "; ".join(str(item) for item in current["recent_accepted_work"][:3]))
     elif current.get("completed_tasks"):
@@ -640,12 +858,17 @@ def render_snapshot(snapshot: Dict[str, Any], verbose: bool = False) -> str:
     lines.append(f"Next: {snapshot['next_action']}")
     if snapshot["no_drift"]:
         lines.append("Do not reopen: " + "; ".join(snapshot["no_drift"][:3]))
-    repository = snapshot["repository_evidence"]
     if repository.get("git_repository"):
         cleanliness = "clean" if repository.get("clean") else "has uncommitted changes"
         lines.append(f"Repository evidence: {repository.get('branch')} at {(repository.get('head') or '')[:12]} ({cleanliness}).")
     else:
-        lines.append(f"Repository evidence: {repository['note']}")
+        identity = snapshot.get("repository_identity", {})
+        if identity.get("status") == "blocked":
+            lines.append("Repository evidence: Canonical repository identity is blocked by multiple remote matches.")
+        elif identity.get("status") == "proven":
+            lines.append("Repository evidence: A local repository is uniquely proven by Git remote identity; use reconcile --confirm to record it.")
+        else:
+            lines.append(f"Repository evidence: {repository['note']}")
     if verbose:
         lines.append("\nEvidence boundary: repository observations and AI claims do not establish accepted project truth.")
     return "\n".join(lines)
@@ -668,6 +891,8 @@ def render_continuation(capsule: Dict[str, Any]) -> str:
         lines.extend(["", "## Current repository state", f"{repository.get('branch')} at {(repository.get('head') or '')[:12]} ({cleanliness})."])
         if repository.get("changed_files"):
             lines.append("Relevant changed files: " + ", ".join(repository["changed_files"][:6]))
+        if repository.get("commits_since_baseline"):
+            lines.append(f"Commits since working baseline: {repository['commits_since_baseline']}")
     lines.extend(["", "## Work completed"])
     completed = capsule.get("work_completed", [])
     if completed:

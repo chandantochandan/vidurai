@@ -434,10 +434,52 @@ def next_actions(as_json):
         click.echo(json.dumps(items, indent=2, ensure_ascii=False))
         return
     for item in items:
-        click.echo(f"{item['project']} — {item['health'].upper()}")
+        click.echo(f"{item['project']} — {item['health'].replace('_', ' ').upper()}")
         click.echo(f"  Next: {item['next_action']}")
         if item['human_attention'] != 'None':
             click.echo(f"  Human attention: {item['human_attention']}")
+
+
+@cli.command('reconcile')
+@click.argument('project')
+@click.option('--confirm', is_flag=True, help='Record the observed repository state as a working baseline, not accepted truth.')
+@click.option('--yes', 'assume_yes', is_flag=True, help='Confirm non-interactively; intended for explicit automation and tests.')
+@click.option('--json', 'as_json', is_flag=True, help='Show detailed reconciliation data as JSON.')
+def reconcile_project(project, confirm, assume_yes, as_json):
+    """Inspect repository evidence and optionally record a non-acceptance working baseline."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.core.maintainer import MaintainerService
+
+    service = MaintainerService(MemoryDatabase())
+    preview = service.reconcile(project)
+    if preview['status'] == 'blocked':
+        if as_json:
+            click.echo(json.dumps(preview, indent=2, ensure_ascii=False))
+        else:
+            click.echo(f"{preview['project']} — BLOCKED")
+            click.echo(preview['repository_identity']['reason'])
+        return
+    if not confirm:
+        if as_json:
+            click.echo(json.dumps(preview, indent=2, ensure_ascii=False))
+        else:
+            evidence = preview['repository_evidence']
+            click.echo(f"{preview['project']} repository reconciliation — preview")
+            if evidence.get('git_repository'):
+                click.echo(f"Branch: {evidence['branch']} at {(evidence['head'] or '')[:12]}")
+                click.echo(f"Uncommitted changes: {evidence['changed_file_count']}")
+                if evidence.get('commits_since_baseline') is not None:
+                    click.echo(f"Commits since working baseline: {evidence['commits_since_baseline']}")
+                if evidence.get('changed_files'):
+                    click.echo('Relevant changed files: ' + ', '.join(evidence['changed_files'][:6]))
+            click.echo('This is repository evidence only; it does not change accepted project truth.')
+            click.echo('Use --confirm to record this as the working baseline.')
+        return
+    if not assume_yes and not click.confirm('Use this repository state as the current WORKING baseline?', default=True):
+        click.echo('Reconciliation not recorded.')
+        return
+    recorded = service.reconcile(project, confirm=True)
+    click.echo(json.dumps(recorded, indent=2, ensure_ascii=False) if as_json else 'Working baseline recorded. Accepted project truth is unchanged.')
 
 
 @cli.command()
@@ -2149,18 +2191,34 @@ def task_group():
 @click.argument("project")
 @click.argument("goal")
 @click.option("--mode", type=click.Choice(["auto", "lean", "guarded", "strict"], case_sensitive=False), default="auto", show_default=True)
+@click.option("--start", is_flag=True, help="Create and approve this as the current governed task after confirmation.")
+@click.option("--yes", "assume_yes", is_flag=True, help="Confirm --start non-interactively; intended for explicit automation and tests.")
 @click.option("--json", "as_json", is_flag=True, help="Show detailed intake data as JSON.")
-def task_intake(project, goal, mode, as_json):
-    """Recommend the minimum sufficient execution path; this creates no task."""
+def task_intake(project, goal, mode, start, assume_yes, as_json):
+    """Recommend the minimum sufficient execution path; use --start for explicit activation."""
     from vidurai.storage.database import MemoryDatabase
     from vidurai.core.maintainer import MaintainerService
 
-    intake = MaintainerService(MemoryDatabase()).task_intake(project, goal, mode.lower())
+    service = MaintainerService(MemoryDatabase())
+    intake = service.task_intake(project, goal, mode.lower())
+    if start:
+        if intake['human_decision_required_now']:
+            raise click.ClickException('This goal needs a founder direction decision before it can be started.')
+        if not assume_yes and not click.confirm("Start this as the project's current task?", default=True):
+            click.echo('Task preview only; no task was started.')
+            return
+        started = service.start_task(project, goal, mode.lower())
+        if as_json:
+            click.echo(json.dumps(started, indent=2, ensure_ascii=False))
+        else:
+            click.echo('Task started as current governed work. No AI agent was launched.')
+        return
     if as_json:
         click.echo(json.dumps(intake, indent=2, ensure_ascii=False))
         return
     click.echo(f"Task: {intake['understood_goal']}")
-    click.echo(f"Recommendation: {intake['recommended_execution_mode']} — {intake['why']}")
+    click.echo(f"Disposition: {intake['disposition'].replace('_', ' ')}")
+    click.echo(f"Execution mode: {intake['recommended_execution_mode']} — {intake['why']}")
     click.echo("Capabilities: " + ", ".join(intake['capabilities']))
     click.echo(f"Research required: {'Yes' if intake['research_required'] else 'No'}")
     click.echo(f"Independent review required: {'Yes' if intake['independent_review_required'] else 'No'}")
@@ -2168,7 +2226,7 @@ def task_intake(project, goal, mode, as_json):
     if intake['drag_signals']:
         for signal in intake['drag_signals']:
             click.echo(f"DRAG: {signal['code']} — {signal['message']}")
-            click.echo(f"  Recommendation: {signal['recommendation']}")
+            click.echo(f"  Action: {signal['recommendation']}")
 
 
 @task_group.command("create")

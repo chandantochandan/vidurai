@@ -13,18 +13,20 @@ from vidurai.storage.database import MemoryDatabase
 
 
 def _project_contract(service, scope, repository, **content):
+    project_content = {
+        "project_identity": scope,
+        "display_name": scope.title(),
+        "mission": f"{scope} mission",
+        "frozen_decisions": [f"Keep {scope} architecture"],
+        **content,
+    }
+    if repository is not None:
+        project_content["canonical_repository"] = str(repository)
     contract = service.create_contract(
         ContractType.PROJECT,
         scope.title(),
         scope,
-        {
-            "project_identity": scope,
-            "display_name": scope.title(),
-            "canonical_repository": str(repository),
-            "mission": f"{scope} mission",
-            "frozen_decisions": [f"Keep {scope} architecture"],
-            **content,
-        },
+        project_content,
         "test",
     )
     assert service.activate_contract(contract.contract_id)
@@ -107,6 +109,7 @@ def test_intake_is_deterministic_and_founder_override_wins(tmp_path):
     assert override["why"] == "Founder-selected execution mode override."
     reopening = service.task_intake("alpha", "Reconsider the accepted architecture before this fix.")
     assert "REOPENING_ACCEPTED_DECISION" in {signal["code"] for signal in reopening["drag_signals"]}
+    assert reopening["disposition"] == "CONTINUE_ACCEPTED_DIRECTION"
 
 
 def test_project_policy_can_require_strict_intake(tmp_path):
@@ -239,4 +242,94 @@ def test_cli_maintainer_commands(tmp_path, monkeypatch):
     runner = CliRunner()
     result = runner.invoke(cli, ["task", "intake", "alpha", "Fix the reader UI."])
     assert result.exit_code == 0, result.output
-    assert "Recommendation: LEAN" in result.output
+    assert "Execution mode: LEAN" in result.output
+    started = runner.invoke(cli, ["task", "intake", "alpha", "Start the bounded reader repair.", "--start", "--yes"])
+    assert started.exit_code == 0, started.output
+    assert "Task started as current governed work" in started.output
+    assert MaintainerService(db).snapshot("alpha")["current_state"]["task"]["objective"] == "Start the bounded reader repair."
+
+
+def test_untracked_repository_activity_is_not_accepted_truth(tmp_path):
+    _, service, _ = _service(tmp_path)
+    clean = service.snapshot("alpha")
+    assert clean["health"] == "idle"
+    (tmp_path / "alpha" / "README.md").write_text("untracked work\n")
+    dirty = service.snapshot("alpha")
+    assert dirty["health"] == "untracked_work"
+    assert dirty["accepted_project_truth"]["accepted_completed_work"] == ["Reader baseline accepted"]
+    assert "evidence only" in render_snapshot(dirty)
+
+
+def test_reconcile_preview_is_read_only_and_confirmation_records_baseline(tmp_path):
+    db, service, _ = _service(tmp_path)
+    (tmp_path / "alpha" / "README.md").write_text("working evidence\n")
+    preview = service.reconcile("alpha")
+    with db.get_connection_for_reading() as conn:
+        before = conn.execute("SELECT COUNT(*) FROM work_evidence_links WHERE source_type='repository_working_baseline'").fetchone()[0]
+    assert preview["status"] == "preview"
+    assert preview["accepted_truth_changed"] is False
+    assert before == 0
+    recorded = service.reconcile("alpha", confirm=True)
+    assert recorded["status"] == "recorded"
+    snapshot = service.snapshot("alpha")
+    assert snapshot["repository_evidence"]["working_baseline"]
+    assert snapshot["accepted_project_truth"]["accepted_completed_work"] == ["Reader baseline accepted"]
+
+
+def test_task_preview_then_activation_is_explicit_and_visible_everywhere(tmp_path):
+    _, service, _ = _service(tmp_path)
+    goal = "Complete the bounded reader repair."
+    preview = service.task_intake("alpha", goal)
+    assert service.snapshot("alpha")["current_state"]["task"] is None
+    started = service.start_task("alpha", goal)
+    assert started["agent_started"] is False
+    assert started["task"]["objective"] == goal
+    snapshot = service.snapshot("alpha")
+    assert snapshot["health"] == "working"
+    assert snapshot["current_state"]["task"]["title"] == goal
+    assert any(item["project"] == "Alpha" and item["health"] == "working" for item in service.next_actions())
+    assert service.continuation("alpha")["task"]["goal"] == goal
+    assert preview["recommended_execution_mode"] == "LEAN"
+
+
+def test_project_level_terminal_decision_makes_old_task_history_not_attention(tmp_path):
+    _, service, orchestration = _service(tmp_path)
+    task = orchestration.create_task("alpha", "LIVE-01 — Historical", "Old task", "implementation_executor", [], [], [], [], "test")
+    orchestration.approve_task(task["task_id"], "founder")
+    orchestration.create_handoff("decision_delta", "alpha", "founder", {"human_decision": {"status": "pending"}}, "old request", task["task_id"])
+    orchestration.create_handoff("decision_delta", "alpha", "senior_engineering_reviewer", {"accepted": {"LIVE-01": {"implementation_commit": "evidence"}}}, "later acceptance")
+    snapshot = service.snapshot("alpha")
+    assert snapshot["current_state"]["task"] is None
+    assert not snapshot["human_attention"]
+    assert snapshot["historical_decisions"][0]["task"] == "LIVE-01 — Historical"
+
+
+def test_repository_identity_resolution_uses_unique_remote_not_directory_name(tmp_path):
+    db = MemoryDatabase(db_path=tmp_path / "identity.db")
+    contracts = ContractService(db)
+    checkout_root = tmp_path / "checkouts"
+    checkout_root.mkdir()
+    canonical = checkout_root / "unrelated-folder"
+    _git_repository(canonical)
+    subprocess.run(["git", "-C", str(canonical), "remote", "add", "origin", "git@github.com:Swarajya-Technology/Swarajya.git"], check=True)
+    _project_contract(contracts, "swarajya", None)
+    service = MaintainerService(db, checkout_root=checkout_root)
+    assert service.resolve_repository_identity("swarajya")["status"] == "proven"
+    assert service.record_repository_identity("swarajya")["status"] == "recorded"
+    assert service.snapshot("swarajya")["identity"]["repository"] == str(canonical)
+
+
+def test_ambiguous_repository_identity_refuses_to_guess(tmp_path):
+    db = MemoryDatabase(db_path=tmp_path / "ambiguous.db")
+    contracts = ContractService(db)
+    checkout_root = tmp_path / "checkouts"
+    checkout_root.mkdir()
+    for name in ("one", "two"):
+        repository = checkout_root / name
+        _git_repository(repository)
+        subprocess.run(["git", "-C", str(repository), "remote", "add", "origin", "https://github.com/example/swarajya.git"], check=True)
+    _project_contract(contracts, "swarajya", None)
+    service = MaintainerService(db, checkout_root=checkout_root)
+    resolution = service.resolve_repository_identity("swarajya")
+    assert resolution["status"] == "blocked"
+    assert len(resolution["candidates"]) == 2
