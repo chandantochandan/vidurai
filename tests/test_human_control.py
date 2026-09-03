@@ -1,0 +1,153 @@
+import json
+import os
+import re
+import stat
+import subprocess
+
+from fastapi.testclient import TestClient
+
+from vidurai.daemon.capsules.contract_service import ContractService
+from vidurai.daemon.capsules.contracts import ContractType
+from vidurai.daemon.human_control import HumanControlService, render_human_control_page
+from vidurai.daemon.orchestration import OrchestrationService
+from vidurai.human_control_server import FounderControlSession, create_app
+from vidurai.storage.database import MemoryDatabase
+
+
+def _git_repository(path):
+    path.mkdir()
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    subprocess.run(["git", "-C", str(path), "config", "user.email", "test@example.invalid"], check=True)
+    subprocess.run(["git", "-C", str(path), "config", "user.name", "Test"], check=True)
+    (path / "README.md").write_text("evidence\n")
+    subprocess.run(["git", "-C", str(path), "add", "README.md"], check=True)
+    subprocess.run(["git", "-C", str(path), "commit", "-qm", "initial"], check=True)
+
+
+def _project(contracts, scope, repository):
+    contract = contracts.create_contract(
+        ContractType.PROJECT, scope.title(), scope,
+        {"project_identity": scope, "display_name": scope.title(), "canonical_repository": str(repository), "mission": scope + " mission", "frozen_decisions": ["Keep " + scope + " direction"]},
+        "test",
+    )
+    assert contracts.activate_contract(contract.contract_id)
+
+
+def _control(tmp_path):
+    db = MemoryDatabase(db_path=tmp_path / "control.db")
+    contracts = ContractService(db)
+    for scope in ("alpha", "beta"):
+        repository = tmp_path / scope
+        _git_repository(repository)
+        _project(contracts, scope, repository)
+    OrchestrationService(db).promote_state("alpha", {"current_phase": "Accepted direction"}, "founder", "founder")
+    return db, HumanControlService(db, preferences_path=tmp_path / "preferences.json")
+
+
+def _task_count(db):
+    with db.get_connection_for_reading() as conn:
+        return conn.execute("SELECT COUNT(*) FROM governed_tasks").fetchone()[0]
+
+
+def test_information_and_preview_actions_cannot_start_work(tmp_path):
+    db, control = _control(tmp_path)
+    before = _task_count(db)
+    control.dashboard()
+    control.project_detail("alpha")
+    preview = control.task_preview("alpha", "Fix the reader UI and restore the existing language option.")
+    confirmation = control.start_confirmation("alpha", "Fix the reader UI and restore the existing language option.")
+    assert preview["can_start"] is True
+    assert confirmation["confirmation_required"] is True
+    assert _task_count(db) == before
+    assert not control.start_work("alpha", "Fix the reader UI and restore the existing language option.", "lean", {}, confirmed=False)["started"]
+    assert _task_count(db) == before
+
+
+def test_explicit_start_records_selection_but_never_launches_worker(tmp_path):
+    _, control = _control(tmp_path)
+    goal = "Repair the bounded reader screen."
+    result = control.start_work("alpha", goal, "manual", {"implementation": "portable_handoff"}, confirmed=True)
+    detail = control.project_detail("alpha")
+    assert result["started"] is True
+    assert result["worker_launched"] is False
+    assert detail["current_work"]["task"] == goal
+    assert detail["current_work"]["execution"]["execution_mode"] == "MANUAL"
+    assert detail["where_are_we"]["accepted_truth"]["current_phase"] == "Accepted direction"
+
+
+def test_no_provider_default_and_preferences_are_optional(tmp_path):
+    _, control = _control(tmp_path)
+    assert control.preferences()["preferred_implementation_worker"] is None
+    saved = control.save_preferences({"default_execution_mode": "manual", "preferred_implementation_worker": ""})
+    assert saved["default_execution_mode"] == "manual"
+    assert saved["preferred_implementation_worker"] is None
+    assert control.task_preview("alpha", "Prepare context only.", "manual")["recommended_execution"] == "MANUAL"
+
+
+def test_portable_profiles_share_one_provider_neutral_canonical_context(tmp_path):
+    db, control = _control(tmp_path)
+    contexts = [control.portable_handoff("alpha", profile) for profile in ("general_chat_research", "coding_implementation", "review_verification")]
+    assert all(context["provider_neutral"] for context in contexts)
+    assert contexts[0]["canonical_context"] == contexts[1]["canonical_context"] == contexts[2]["canonical_context"]
+    assert "provider-neutral" in control.portable_markdown("alpha", "coding_implementation")
+    assert "state_id" not in json.dumps(contexts[0]["canonical_context"])
+    assert "content_hash" not in json.dumps(contexts[0]["canonical_context"])
+
+
+def test_handoff_and_provider_switch_do_not_change_project_truth(tmp_path):
+    db, control = _control(tmp_path)
+    control.start_work("alpha", "A bounded task.", "lean", {"implementation": "portable_handoff"}, confirmed=True)
+    with db.get_connection_for_reading() as conn:
+        before = conn.execute("SELECT content_hash FROM project_current_states WHERE project_scope='alpha'").fetchone()[0]
+    handoff = control.prepare_handoff("alpha")
+    switched = control.start_work("alpha", "A bounded task.", "guarded", {"implementation": "external-manual", "review": "portable_handoff"}, confirmed=True)
+    with db.get_connection_for_reading() as conn:
+        after = conn.execute("SELECT content_hash FROM project_current_states WHERE project_scope='alpha'").fetchone()[0]
+    assert handoff["worker_launched"] is False
+    assert switched["worker_launched"] is False
+    assert before == after
+    assert control.project_detail("alpha")["current_work"]["execution"]["execution_mode"] == "GUARDED"
+
+
+def test_imported_claim_and_drag_are_human_controlled_and_isolated(tmp_path):
+    _, control = _control(tmp_path)
+    control.start_work("alpha", "Alpha only task.", "lean", {}, confirmed=True)
+    imported = control.import_external_claim("alpha", "An external worker says it is done.", "test output")
+    assert imported["accepted"] is False
+    alpha = control.project_detail("alpha")
+    beta = control.project_detail("beta")
+    assert "Alpha only task." not in json.dumps(beta)
+    assert not alpha["warnings"]  # No DRAG action is automatically taken.
+
+
+def test_needs_you_only_shows_real_founder_attention(tmp_path):
+    db, control = _control(tmp_path)
+    orch = OrchestrationService(db)
+    task = orch.create_task("alpha", "Decision needed", "Choose", "research_narrative", [], [], [], [], "test")
+    orch.approve_task(task["task_id"], "founder")
+    orch.create_handoff("decision_delta", "alpha", "founder", {"human_decision": {"status": "pending"}}, "test", task["task_id"])
+    needs = control.needs_you()
+    assert len(needs) == 1
+    assert needs[0]["project"] == "Alpha"
+
+
+def test_normal_page_hides_plumbing_and_loopback_app_protects_posts(tmp_path):
+    db, control = _control(tmp_path)
+    token_path = tmp_path / "founder-control.token"
+    session = FounderControlSession(token_path)
+    app = create_app(session=session, control_service=control)
+    assert not app.user_middleware
+    page = render_human_control_page("nonce")
+    assert "Projects" in page and "Context / Handoff" in page
+    assert "task_id" not in page and "MCP" not in page and "session UUID" not in page
+    client = TestClient(app)
+    home = client.get("/")
+    nonce = re.search(r"founder-csrf' content='([^']+)'", home.text).group(1)
+    denied = client.post("/api/maintainer/start", json={"project": "alpha", "goal": "No start", "confirmed": True})
+    assert denied.status_code == 403
+    cancelled = client.post("/api/maintainer/start", headers={"X-Founder-CSRF": nonce, "Origin": "http://127.0.0.1:7788"}, json={"project": "alpha", "goal": "No start", "mode": "lean", "confirmed": False})
+    assert cancelled.status_code == 200
+    assert cancelled.json()["cancelled"] is True
+    assert _task_count(db) == 0
+    assert stat.S_IMODE(os.stat(token_path).st_mode) == 0o600
+    assert "access-control-allow-origin" not in home.headers

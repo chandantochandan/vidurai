@@ -1,0 +1,155 @@
+"""Loopback-only Founder Human Control server.
+
+This is intentionally separate from the legacy informational daemon dashboard.
+It has no CORS middleware and only listens on 127.0.0.1.  Mutations require a
+locally generated HttpOnly cookie plus a same-origin CSRF nonce.
+"""
+from __future__ import annotations
+
+import os
+import secrets
+import time
+import webbrowser
+from pathlib import Path
+from typing import Any, Dict
+
+import uvicorn
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
+
+from vidurai.config import VIDURAI_HOME
+from vidurai.daemon.human_control import HumanControlService, render_human_control_page
+from vidurai.storage.database import MemoryDatabase
+
+
+CONTROL_HOST = "127.0.0.1"
+CONTROL_PORT = 7788
+COOKIE_NAME = "vidurai_founder_control"
+CSRF_HEADER = "x-founder-csrf"
+SESSION_MAX_SECONDS = 60 * 60 * 8
+
+
+class FounderControlSession:
+    """A local-only, non-logged capability plus per-page anti-CSRF nonce."""
+
+    def __init__(self, token_path: Path | None = None) -> None:
+        self.token_path = token_path or (VIDURAI_HOME / "founder-control.token")
+        self.nonces: Dict[str, float] = {}
+
+    def token(self) -> str:
+        try:
+            token = self.token_path.read_text(encoding="utf-8").strip()
+            if token:
+                return token
+        except OSError:
+            pass
+        token = secrets.token_urlsafe(48)
+        self.token_path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor = os.open(str(self.token_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(token + "\n")
+        os.chmod(self.token_path, 0o600)
+        return token
+
+    def issue_nonce(self) -> str:
+        now = time.monotonic()
+        self.nonces = {value: issued for value, issued in self.nonces.items() if now - issued < SESSION_MAX_SECONDS}
+        nonce = secrets.token_urlsafe(24)
+        self.nonces[nonce] = now
+        return nonce
+
+    def verify(self, request: Request) -> None:
+        token = request.cookies.get(COOKIE_NAME)
+        csrf = request.headers.get(CSRF_HEADER)
+        origin = request.headers.get("origin")
+        expected_origin = f"http://{CONTROL_HOST}:{CONTROL_PORT}"
+        if not token or not secrets.compare_digest(token, self.token()):
+            raise HTTPException(status_code=403, detail="Founder-control session required.")
+        if not csrf or csrf not in self.nonces or time.monotonic() - self.nonces[csrf] >= SESSION_MAX_SECONDS:
+            raise HTTPException(status_code=403, detail="Fresh founder confirmation required.")
+        if origin and origin != expected_origin:
+            raise HTTPException(status_code=403, detail="Mutation origin is not the local Human Control surface.")
+
+
+def create_app(db: MemoryDatabase | None = None, session: FounderControlSession | None = None, control_service: HumanControlService | None = None) -> FastAPI:
+    """Create a local-only app.  Caller must use :func:`run` to bind it."""
+    control = control_service or HumanControlService(db or MemoryDatabase())
+    founder_session = session or FounderControlSession()
+    app = FastAPI(title="Vidurai Human Control", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.get("/", response_class=HTMLResponse)
+    def home():
+        nonce = founder_session.issue_nonce()
+        response = HTMLResponse(render_human_control_page(nonce))
+        response.set_cookie(COOKIE_NAME, founder_session.token(), httponly=True, samesite="strict", secure=False, max_age=SESSION_MAX_SECONDS, path="/")
+        return response
+
+    @app.get("/api/maintainer/projects")
+    def projects():
+        return control.dashboard()
+
+    @app.get("/api/maintainer/project")
+    def project(project: str):
+        return control.project_detail(project)
+
+    @app.get("/api/maintainer/preview")
+    def preview(project: str, goal: str, mode: str = "auto"):
+        return control.task_preview(project, goal, mode)
+
+    @app.get("/api/maintainer/context")
+    def context(project: str, profile: str = "coding_implementation"):
+        return {"profile": profile, "markdown": control.portable_markdown(project, profile), "canonical_context": control.portable_handoff(project, profile)["canonical_context"]}
+
+    @app.get("/api/maintainer/handoff")
+    def handoff(project: str, profile: str = "coding_implementation"):
+        prepared = control.prepare_handoff(project, profile)
+        return {**prepared, "markdown": control.portable_markdown(project, profile)}
+
+    @app.get("/api/maintainer/workers")
+    def workers():
+        return {"workers": control.workers()}
+
+    @app.get("/api/maintainer/needs-you")
+    def needs_you():
+        return {"items": control.needs_you()}
+
+    @app.post("/api/maintainer/start")
+    async def start(request: Request):
+        founder_session.verify(request)
+        payload = await request.json()
+        return control.start_work(str(payload.get("project", "")), str(payload.get("goal", "")), str(payload.get("mode", "auto")), payload.get("providers") if isinstance(payload.get("providers"), dict) else {}, bool(payload.get("confirmed")))
+
+    @app.post("/api/maintainer/claim")
+    async def claim(request: Request):
+        founder_session.verify(request)
+        payload = await request.json()
+        return control.import_external_claim(str(payload.get("project", "")), str(payload.get("result", "")), str(payload.get("evidence", "")), str(payload.get("notes", "")))
+
+    @app.post("/api/maintainer/control")
+    async def task_control(request: Request):
+        founder_session.verify(request)
+        payload = await request.json()
+        return control.control_task(str(payload.get("project", "")), str(payload.get("action", "")), bool(payload.get("confirmed")))
+
+    @app.post("/api/maintainer/preferences")
+    async def preferences(request: Request):
+        founder_session.verify(request)
+        return control.save_preferences(await request.json())
+
+    @app.post("/api/maintainer/reconcile")
+    async def reconcile(request: Request):
+        founder_session.verify(request)
+        payload = await request.json()
+        if not payload.get("confirmed"):
+            return {"recorded": False, "cancelled": True}
+        return control.maintainer.reconcile(str(payload.get("project", "")), confirm=True)
+
+    return app
+
+
+def run(open_browser: bool = True, port: int = CONTROL_PORT) -> None:
+    """Run only on loopback; host is intentionally not configurable."""
+    url = f"http://{CONTROL_HOST}:{port}/"
+    if open_browser:
+        webbrowser.open(url)
+    uvicorn.run(create_app(), host=CONTROL_HOST, port=port, log_level="warning", access_log=False)

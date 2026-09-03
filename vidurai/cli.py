@@ -422,6 +422,14 @@ def continue_project(project, as_json):
     click.echo(json.dumps(capsule, indent=2, ensure_ascii=False) if as_json else render_continuation(capsule))
 
 
+@cli.command('control')
+@click.option('--no-open', is_flag=True, help='Do not open the local Human Control page automatically.')
+def human_control(no_open):
+    """Open the loopback-only founder Human Control surface."""
+    from vidurai.human_control_server import run
+    run(open_browser=not no_open)
+
+
 @cli.command('next')
 @click.option('--json', 'as_json', is_flag=True, help='Show detailed next actions as JSON.')
 def next_actions(as_json):
