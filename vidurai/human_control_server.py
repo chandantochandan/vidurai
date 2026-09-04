@@ -24,6 +24,7 @@ from vidurai.storage.database import MemoryDatabase
 
 CONTROL_HOST = "127.0.0.1"
 CONTROL_PORT = 7788
+CONTROL_PID_FILE = VIDURAI_HOME / "human-control.pid"
 COOKIE_NAME = "vidurai_founder_control"
 CSRF_HEADER = "x-founder-csrf"
 SESSION_MAX_SECONDS = 60 * 60 * 8
@@ -101,9 +102,21 @@ def create_app(db: MemoryDatabase | None = None, session: FounderControlSession 
         return {"profile": profile, "markdown": control.portable_markdown(project, profile), "canonical_context": control.portable_handoff(project, profile)["canonical_context"]}
 
     @app.get("/api/maintainer/handoff")
-    def handoff(project: str, profile: str = "coding_implementation"):
-        prepared = control.prepare_handoff(project, profile)
+    def handoff(project: str, profile: str = "coding_implementation", destination: str = "manual"):
+        prepared = control.prepare_handoff(project, profile, destination)
         return {**prepared, "markdown": control.portable_markdown(project, profile)}
+
+    @app.get("/api/maintainer/discovery")
+    def discovery(root: str | None = None):
+        return control.discover_projects([root] if root else None)
+
+    @app.get("/api/maintainer/onboarding-preview")
+    def onboarding_preview(path: str):
+        return control.onboarding_preview(path)
+
+    @app.get("/api/maintainer/reconcile-preview")
+    def reconcile_preview(project: str):
+        return control.maintainer.reconcile(project, confirm=False)
 
     @app.get("/api/maintainer/workers")
     def workers():
@@ -123,7 +136,7 @@ def create_app(db: MemoryDatabase | None = None, session: FounderControlSession 
     async def claim(request: Request):
         founder_session.verify(request)
         payload = await request.json()
-        return control.import_external_claim(str(payload.get("project", "")), str(payload.get("result", "")), str(payload.get("evidence", "")), str(payload.get("notes", "")))
+        return control.import_external_claim(str(payload.get("project", "")), str(payload.get("result", "")), str(payload.get("evidence", "")), str(payload.get("notes", "")), str(payload.get("task_id", "")) or None, str(payload.get("source", "")))
 
     @app.post("/api/maintainer/control")
     async def task_control(request: Request):
@@ -144,6 +157,18 @@ def create_app(db: MemoryDatabase | None = None, session: FounderControlSession 
             return {"recorded": False, "cancelled": True}
         return control.maintainer.reconcile(str(payload.get("project", "")), confirm=True)
 
+    @app.post("/api/maintainer/discovery-roots")
+    async def discovery_roots(request: Request):
+        founder_session.verify(request)
+        payload = await request.json()
+        return control.save_discovery_roots(payload.get("roots", []))
+
+    @app.post("/api/maintainer/onboard")
+    async def onboard(request: Request):
+        founder_session.verify(request)
+        payload = await request.json()
+        return control.confirm_onboarding(str(payload.get("path", "")), str(payload.get("scope", "")), str(payload.get("display_name", "")), bool(payload.get("confirmed")))
+
     return app
 
 
@@ -152,4 +177,9 @@ def run(open_browser: bool = True, port: int = CONTROL_PORT) -> None:
     url = f"http://{CONTROL_HOST}:{port}/"
     if open_browser:
         webbrowser.open(url)
-    uvicorn.run(create_app(), host=CONTROL_HOST, port=port, log_level="warning", access_log=False)
+    CONTROL_PID_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CONTROL_PID_FILE.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    try:
+        uvicorn.run(create_app(), host=CONTROL_HOST, port=port, log_level="warning", access_log=False)
+    finally:
+        CONTROL_PID_FILE.unlink(missing_ok=True)

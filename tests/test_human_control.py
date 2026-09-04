@@ -3,6 +3,7 @@ import os
 import re
 import stat
 import subprocess
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -138,7 +139,7 @@ def test_normal_page_hides_plumbing_and_loopback_app_protects_posts(tmp_path):
     app = create_app(session=session, control_service=control)
     assert not app.user_middleware
     page = render_human_control_page("nonce")
-    assert "Projects" in page and "Context / Handoff" in page
+    assert "Projects" in page and "Context / handoff" in page
     assert "task_id" not in page and "MCP" not in page and "session UUID" not in page
     client = TestClient(app)
     home = client.get("/")
@@ -151,3 +152,79 @@ def test_normal_page_hides_plumbing_and_loopback_app_protects_posts(tmp_path):
     assert _task_count(db) == 0
     assert stat.S_IMODE(os.stat(token_path).st_mode) == 0o600
     assert "access-control-allow-origin" not in home.headers
+
+
+def test_later_governed_task_suppresses_stale_no_task_prose_and_is_prominent(tmp_path):
+    db, control = _control(tmp_path)
+    OrchestrationService(db).promote_state(
+        "alpha", {"current_phase": "Accepted direction", "historical_note": "No explicit founder-approved current development task exists."}, "old snapshot", "founder"
+    )
+    control.start_work("alpha", "Reader UI and language restoration", "lean", {}, confirmed=True)
+    detail = control.project_detail("alpha")
+    coding = control.portable_markdown("alpha", "coding_implementation")
+    research = control.portable_markdown("alpha", "general_chat_research")
+    review = control.portable_markdown("alpha", "review_verification")
+    assert detail["current_work"]["task"] == "Reader UI and language restoration"
+    assert "No explicit founder-approved" not in json.dumps(detail["where_are_we"])
+    assert "No explicit founder-approved" not in coding + research + review
+    assert "Implement only the exact approved task" in coding
+    assert "Do not begin or continue implementation" in research
+    assert "Nothing is ready for implementation review" in review
+
+
+def test_task_specific_repository_context_marks_unrelated_dirty_work(tmp_path):
+    _, control = _control(tmp_path)
+    control.start_work("alpha", "Reader UI and Punjabi Hindi English language restoration", "lean", {}, confirmed=True)
+    root = tmp_path / "alpha"
+    (root / "ReaderScreen.kt").write_text("reader\n")
+    (root / "audio_share.py").write_text("unrelated\n")
+    (root / "KirtanPlayerManager.kt").write_text("unrelated player\n")
+    (root / "IKHALSA_AUDIO_REPORT.md").write_text("unrelated report\n")
+    (root / "mystery.txt").write_text("inspect\n")
+    package = control.portable_handoff("alpha", "coding_implementation")["derived_context"]
+    repository = package["repository"]
+    assert "ReaderScreen.kt" in repository["task_relevant"]
+    assert "audio_share.py" in repository["unrelated_existing_work"]
+    assert "KirtanPlayerManager.kt" in repository["unrelated_existing_work"]
+    assert "IKHALSA_AUDIO_REPORT.md" in repository["unrelated_existing_work"]
+    assert "mystery.txt" in repository["unknown"]
+    assert "Unrelated existing work — preserve / do not touch" in control.portable_markdown("alpha", "coding_implementation")
+
+
+def test_discovery_deduplicates_worktrees_and_onboarding_stays_explicit(tmp_path):
+    db = MemoryDatabase(db_path=tmp_path / "discovery.db")
+    root = tmp_path / "repos"
+    root.mkdir()
+    primary = root / "primary"
+    _git_repository(primary)
+    worktree = root / "linked"
+    subprocess.run(["git", "-C", str(primary), "worktree", "add", "-q", "-b", "linked", str(worktree)], check=True)
+    control = HumanControlService(db, preferences_path=tmp_path / "preferences.json")
+    found = control.discover_projects([str(root)])
+    assert {item["classification"] for item in found["projects"]} >= {"DISCOVERED", "WORKTREE / DUPLICATE"}
+    before = len(control.maintainer.projects())
+    preview = control.onboarding_preview(str(primary))
+    assert preview["status"] == "PROPOSED"
+    assert len(control.maintainer.projects()) == before
+    assert control.confirm_onboarding(str(primary), "primary", "Primary", confirmed=False)["cancelled"]
+    assert len(control.maintainer.projects()) == before
+
+
+def test_reconcile_preview_is_read_only_and_confirmation_is_not_acceptance(tmp_path):
+    db, control = _control(tmp_path)
+    (tmp_path / "alpha" / "README.md").write_text("changed\n")
+    before = control.project_detail("alpha")["where_are_we"]["accepted_truth"]
+    preview = control.maintainer.reconcile("alpha", confirm=False)
+    assert preview["status"] == "preview"
+    assert control.project_detail("alpha")["where_are_we"]["accepted_truth"] == before
+    confirmed = control.maintainer.reconcile("alpha", confirm=True)
+    assert confirmed["confirmed"] is True
+    assert confirmed["accepted_truth_changed"] is False
+
+
+def test_human_page_keeps_raw_json_in_advanced_evidence_only(tmp_path):
+    page = render_human_control_page("nonce")
+    assert "Advanced / Evidence / JSON" in page
+    assert page.index("Advanced / Evidence / JSON") < page.index("JSON.stringify(d.advanced_evidence")
+    assert "Current task" in page and "Start a different task" in page
+    assert "No worker launched" in page and "Activate task" in page

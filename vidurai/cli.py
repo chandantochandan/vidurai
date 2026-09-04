@@ -280,6 +280,24 @@ def stop():
     is_running, pid = _is_daemon_running()
 
     if not is_running:
+        # Human Control is a separate loopback-only service, not the Guardian
+        # daemon.  Give the founder the same single-command clean stop path.
+        from vidurai.human_control_server import CONTROL_PID_FILE
+        if CONTROL_PID_FILE.exists():
+            try:
+                control_pid = int(CONTROL_PID_FILE.read_text().strip())
+                control = psutil.Process(control_pid)
+                control.terminate()
+                control.wait(timeout=2)
+                click.echo("✅ Vidurai Human Control stopped.")
+            except (ValueError, psutil.NoSuchProcess):
+                click.echo("⚪ Vidurai Human Control is not running.")
+            except psutil.TimeoutExpired:
+                control.kill()
+                click.echo("✅ Vidurai Human Control stopped.")
+            finally:
+                CONTROL_PID_FILE.unlink(missing_ok=True)
+            return
         click.echo("⚪ Vidurai Guardian is not running.")
         # Clean up stale PID file if exists
         PID_FILE.unlink(missing_ok=True)

@@ -8,7 +8,11 @@ execution/provider choices.
 from __future__ import annotations
 
 import json
+import os
+import re
+import subprocess
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -19,6 +23,15 @@ from vidurai.storage.database import MemoryDatabase
 
 HUMAN_EXECUTION_MODES = ("auto", "lean", "guarded", "strict", "manual")
 CONTEXT_PROFILES = ("general_chat_research", "coding_implementation", "review_verification")
+PORTABLE_WORKERS = (
+    ("codex", "Codex"), ("claude_code", "Claude Code"),
+    ("antigravity", "Antigravity"), ("chatgpt", "ChatGPT"),
+    ("claude", "Claude"), ("gemini", "Gemini"),
+    ("generic_coding", "Generic coding AI"),
+    ("generic_research", "Generic research AI"),
+    ("generic_reviewer", "Generic reviewer"),
+)
+_STOPWORDS = {"the", "and", "with", "for", "from", "that", "this", "task", "work", "existing", "current", "including", "restore", "fix", "consolidated", "enhancement", "project", "ikhalsa", "vidurai"}
 
 
 class HumanControlService:
@@ -41,7 +54,7 @@ class HumanControlService:
             saved = json.loads(self.preferences_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             saved = {}
-        return {**defaults, **{key: saved.get(key) for key in defaults if key in saved}}
+        return {**defaults, **saved}
 
     def save_preferences(self, values: Dict[str, Any]) -> Dict[str, Any]:
         merged = self.preferences()
@@ -66,18 +79,28 @@ class HumanControlService:
         """
         return [
             {
-                "id": "portable_handoff",
-                "label": "Portable handoff",
-                "availability": "PORTABLE HANDOFF",
-                "capabilities": ["research", "implementation", "review"],
-                "description": "Copy, download, or carry the canonical context to any worker.",
+                "id": "connected",
+                "label": "Connected workers",
+                "availability": "NONE CONNECTED",
+                "capabilities": [],
+                "description": "No verified direct-launch adapter is installed in this build.",
+                "workers": [],
             },
             {
-                "id": "external_manual",
-                "label": "External / manual",
-                "availability": "UNAVAILABLE FOR DIRECT LAUNCH",
+                "id": "portable",
+                "label": "Portable providers",
+                "availability": "PORTABLE",
                 "capabilities": ["research", "implementation", "review"],
-                "description": "The founder performs work or chooses an external worker; Vidurai does not launch it.",
+                "description": "Prepare a provider-neutral package for a provider the founder chooses outside Vidurai.",
+                "workers": [{"id": worker_id, "label": label} for worker_id, label in PORTABLE_WORKERS],
+            },
+            {
+                "id": "manual",
+                "label": "Manual export",
+                "availability": "MANUAL",
+                "capabilities": ["research", "implementation", "review"],
+                "description": "Copy context, save Markdown or JSON, or export a package without dispatching anyone.",
+                "workers": [{"id": "copy", "label": "Copy context"}, {"id": "markdown", "label": "Save Markdown"}, {"id": "json", "label": "Save JSON"}],
             },
         ]
 
@@ -113,6 +136,105 @@ class HumanControlService:
             "execution_constraints": {"available_modes": list(HUMAN_EXECUTION_MODES), "provider_neutral": True},
         }
 
+    @staticmethod
+    def _human_list(value: Any) -> List[str]:
+        if isinstance(value, list):
+            return [str(item) for item in value if str(item).strip()]
+        return [str(value)] if isinstance(value, str) and value.strip() else []
+
+    def _current_truth(self, snapshot: Dict[str, Any]) -> Dict[str, Any]:
+        """Present later governed task truth ahead of stale snapshot prose.
+
+        Historical state remains in storage and in the Advanced view, but its
+        earlier "no current task" wording cannot override a later approved
+        governed task in normal projections or portable contexts.
+        """
+        accepted = self._public_accepted_truth(snapshot["accepted_project_truth"])
+        task = snapshot["current_state"]["task"]
+        stale = re.compile(r"no explicit founder[- ]approved current (development )?task exists", re.I)
+
+        def clean(value: Any) -> Any:
+            if isinstance(value, str):
+                return None if task and stale.search(value) else value
+            if isinstance(value, list):
+                return [item for item in (clean(item) for item in value) if item is not None]
+            if isinstance(value, dict):
+                return {key: item for key, raw in value.items() if (item := clean(raw)) is not None}
+            return value
+
+        return clean(accepted)
+
+    def _task_keywords(self, task: Optional[Dict[str, Any]]) -> List[str]:
+        if not task:
+            return []
+        text = " ".join(str(task.get(key, "")) for key in ("title", "objective"))
+        words = re.findall(r"[a-zA-Z][a-zA-Z0-9_-]{2,}", text.casefold())
+        keywords = [word for word in words if word not in _STOPWORDS]
+        if {"reader", "punjabi", "hindi", "english", "language", "ui", "ux"} & set(keywords):
+            # These are explicit task semantics, not a fuzzy project-name
+            # match.  It deliberately leaves audio/sharing/Ragi work alone.
+            return ["reader", "language", "locale", "punjabi", "hindi", "english", "translation", "ui", "ux", "main", "activity"]
+        return sorted(set(keywords))
+
+    def _task_repository_context(self, snapshot: Dict[str, Any]) -> Dict[str, Any]:
+        task = snapshot["current_state"]["task"]
+        repository = snapshot["repository_evidence"]
+        keywords = self._task_keywords(task)
+        changed = repository.get("changed_files", [])
+        relevant, unrelated, unknown = [], [], []
+        for path in changed:
+            lower = path.casefold()
+            word_source = re.sub(r"([a-z])([A-Z])", r"\1 \2", Path(path).name)
+            parts = set(re.findall(r"[a-zA-Z]+", word_source.casefold()))
+            if any(token in parts for token in keywords):
+                relevant.append(path)
+            elif any(token in lower for token in ("audio", "share", "ragi", "kirtan", "hukamnama")):
+                unrelated.append(path)
+            else:
+                unknown.append(path)
+        root = Path(repository["repository"]) if repository.get("repository") else None
+        likely_files: List[str] = []
+        if root and root.exists() and task:
+            for path in sorted(root.rglob("*")):
+                if len(likely_files) >= 12 or not path.is_file() or ".git" in path.parts:
+                    continue
+                relative = str(path.relative_to(root))
+                if any(part in {"build", ".gradle"} for part in path.relative_to(root).parts):
+                    continue
+                word_source = re.sub(r"([a-z])([A-Z])", r"\1 \2", path.name)
+                if any(token in set(re.findall(r"[a-zA-Z]+", word_source.casefold())) for token in keywords):
+                    likely_files.append(relative)
+        return {
+            "branch": repository.get("branch"), "head": repository.get("head"),
+            "task_relevant": relevant, "unrelated_existing_work": unrelated,
+            "unknown": unknown, "likely_files": likely_files,
+            "repository_note": repository.get("note"),
+        }
+
+    def _profile_content(self, project: str, profile: str) -> Dict[str, Any]:
+        if profile not in CONTEXT_PROFILES:
+            raise ValueError("Unsupported portable-context profile.")
+        snapshot = self.maintainer.snapshot(project)
+        canonical = self.canonical_context(project)
+        task = snapshot["current_state"]["task"]
+        repo = self._task_repository_context(snapshot)
+        common = {"project": snapshot["identity"]["name"], "task": canonical["task"], "accepted_facts": self._current_truth(snapshot), "no_drift": snapshot["no_drift"], "repository": repo}
+        if profile == "coding_implementation":
+            return {**common, "capability": "Coding / implementation", "implementation_goal": task["objective"] if task else None,
+                    "accepted_behaviour": task.get("approved_scope", []) if task else [], "remaining_work": canonical["remaining_work"],
+                    "validation_expectations": task.get("acceptance_criteria", []) if task else [],
+                    "next_action": canonical["next_action"],
+                    "instruction": "Implement only the exact approved task. Preserve unrelated existing work and inspect unknown files before changing them."}
+        if profile == "general_chat_research":
+            return {**common, "capability": "General chat / research", "question": "Clarify only an unresolved question needed for the current governed task." if task else "No task is active; discuss accepted facts only.",
+                    "unresolved_questions": canonical["blockers"], "must_not_research_or_reopen": snapshot["no_drift"],
+                    "instruction": "Do not begin or continue implementation. Do not reopen accepted direction without new governed evidence."}
+        ready = bool(task and task["maintainer_state"]["status"] in {"awaiting_review", "awaiting_human_decision", "resolved", "completed"})
+        return {**common, "capability": "Review / verification", "work_under_review": task["title"] if ready else None,
+                "claimed_changes": snapshot["ai_claims"], "available_evidence": snapshot["recent_activity"],
+                "risk_points": snapshot["drag_signals"], "verification_questions": task.get("acceptance_criteria", []) if task else [],
+                "instruction": "Independently verify; do not implement changes." if ready else "Nothing is ready for implementation review. Do not implement work from this package."}
+
     def dashboard(self) -> Dict[str, Any]:
         projects = []
         for snapshot in self.maintainer.projects():
@@ -124,7 +246,7 @@ class HumanControlService:
                 "current_task": current["task"]["title"] if current["task"] else None,
                 "repository_work_exists": bool(snapshot["repository_evidence"].get("activity_detected")),
                 "needs_you": [item["summary"] for item in snapshot["human_attention"]],
-                "next_action": snapshot["next_action"],
+                "next_action": re.sub(r"\.{2,}$", ".", snapshot["next_action"]),
             })
         return {"projects": projects, "needs_you": self.needs_you(), "workers": self.workers()}
 
@@ -134,14 +256,16 @@ class HumanControlService:
         task = current["task"]
         return {
             "project": snapshot["identity"]["name"],
-            "where_are_we": {"accepted_truth": self._public_accepted_truth(snapshot["accepted_project_truth"]), "phase": current["phase"]},
+            "where_are_we": {"accepted_truth": self._current_truth(snapshot), "phase": current["phase"], "mission": snapshot["identity"]["mission"]},
             "current_work": {"task": task["title"] if task else None, "status": current["task_status"].replace("_", " "), "execution": self.execution_selection(snapshot["identity"]["scope"], task["task_id"] if task else None)},
             "what_changed": {"repository_evidence": self._public_repository(snapshot["repository_evidence"]), "recent_accepted_work": current["recent_accepted_work"], "untracked_work": bool(snapshot["repository_evidence"].get("activity_detected"))},
+            "activity": snapshot["recent_activity"],
             "what_needs_me": [item["summary"] for item in snapshot["human_attention"]],
             "must_not_drift": snapshot["no_drift"],
-            "next": snapshot["next_action"],
+            "next": re.sub(r"\.{2,}$", ".", snapshot["next_action"]),
             "ai_claims": snapshot["ai_claims"],
             "warnings": snapshot["drag_signals"],
+            "advanced_evidence": {"accepted_state": self._public_accepted_truth(snapshot["accepted_project_truth"]), "repository": self._public_repository(snapshot["repository_evidence"]), "history": snapshot["historical_decisions"]},
         }
 
     def needs_you(self) -> List[Dict[str, str]]:
@@ -216,46 +340,152 @@ class HumanControlService:
         return {"started": True, "task_title": task["title"], "execution": selection, "worker_launched": False}
 
     def portable_handoff(self, project: str, profile: str) -> Dict[str, Any]:
-        if profile not in CONTEXT_PROFILES:
-            raise ValueError("Unsupported portable-context profile.")
-        return {"profile": profile, "canonical_context": self.canonical_context(project), "provider_neutral": True}
+        return {"profile": profile, "canonical_context": self.canonical_context(project), "derived_context": self._profile_content(project, profile), "provider_neutral": True}
 
     def portable_markdown(self, project: str, profile: str) -> str:
         package = self.portable_handoff(project, profile)
-        context = package["canonical_context"]
+        context = package["derived_context"]
         title = profile.replace("_", " ").title()
         lines = [f"# Vidurai portable {title} context", "", "This package is provider-neutral. Claims and repository evidence are not founder acceptance.", "", "## Project", context["project"]]
         if context["task"]:
             lines.extend(["", "## Task", context["task"]["goal"], "", "## Status", context["task"]["status"].replace("_", " ")])
-        lines.extend(["", "## Accepted direction", json.dumps(context["accepted_direction"], ensure_ascii=False, indent=2), "", "## Repository evidence", json.dumps(context["repository_evidence"], ensure_ascii=False, indent=2), "", "## Work completed"])
-        lines.extend(f"- {item['summary']}" if isinstance(item, dict) else f"- {item}" for item in context["work_completed"]) if context["work_completed"] else lines.append("- No task-specific progress is recorded.")
-        lines.extend(["", "## Remaining work"])
-        if context["remaining_work"]:
-            lines.extend(f"- {item}" for item in context["remaining_work"])
+        lines.extend(["", "## Working instruction", context["instruction"], "", "## Accepted facts"])
+        accepted_items = self._human_list(context["accepted_facts"].get("frozen_decisions", []))
+        if accepted_items:
+            lines.extend(f"- {item}" for item in accepted_items)
         else:
-            lines.append("- None recorded.")
+            lines.append("- Refer to the governed task and project direction.")
+        if title.startswith("Coding"):
+            lines.extend(["", "## Likely relevant files"])
+            if context["repository"]["likely_files"]:
+                lines.extend(f"- {item}" for item in context["repository"]["likely_files"])
+            else:
+                lines.append("- Inspect repository structure before selecting files.")
+            for heading, key, fallback in (("Task-relevant repository activity", "task_relevant", "- None observed."), ("Unrelated existing work — preserve / do not touch", "unrelated_existing_work", "- None deterministically classified."), ("Unknown repository activity — inspect before modifying", "unknown", "- None observed.")):
+                lines.extend(["", f"## {heading}"])
+                if context["repository"][key]:
+                    lines.extend(f"- {item}" for item in context["repository"][key])
+                else:
+                    lines.append(fallback)
+            lines.extend(["", "## Validation"])
+            if context.get("validation_expectations", []):
+                lines.extend(f"- {item}" for item in context["validation_expectations"])
+            else:
+                lines.append("- Preserve governed constraints and run relevant tests.")
+        elif title.startswith("General"):
+            lines.extend(["", "## Question", context["question"], "", "## Unresolved questions"])
+            if context["unresolved_questions"]:
+                lines.extend(f"- {item}" for item in context["unresolved_questions"])
+            else:
+                lines.append("- No unresolved question is recorded.")
+        else:
+            lines.extend(["", "## Review readiness", context["instruction"], "", "## Verification questions"])
+            if context["verification_questions"]:
+                lines.extend(f"- {item}" for item in context["verification_questions"])
+            else:
+                lines.append("- No completed implementation criteria are available to review.")
         lines.extend(["", "## Do not reopen"])
-        if context["no_drift_rules"]:
-            lines.extend(f"- {item}" for item in context["no_drift_rules"])
+        if context["no_drift"]:
+            lines.extend(f"- {item}" for item in context["no_drift"])
         else:
             lines.append("- No project-specific rule recorded.")
-        lines.extend(["", "## Next action", context["next_action"]])
         return "\n".join(lines) + "\n"
 
-    def prepare_handoff(self, project: str, profile: str = "coding_implementation") -> Dict[str, Any]:
+    def prepare_handoff(self, project: str, profile: str = "coding_implementation", destination: str = "manual") -> Dict[str, Any]:
         """Prepare, but do not dispatch, a current provider-neutral handoff."""
-        return {"prepared": True, "worker_launched": False, "package": self.portable_handoff(project, profile), "choices": self.workers()}
+        package = self.portable_handoff(project, profile)
+        return {"prepared": True, "worker_launched": False, "destination": destination, "what_will_be_sent": ["Current governed task", "Capability-specific provider-neutral context", "Relevant repository evidence"], "what_will_not_be_sent": ["Founder-control token", "Other-project context", "Unaccepted claims as accepted truth"], "package": package, "choices": self.workers()}
 
-    def import_external_claim(self, project: str, result: str, evidence: str = "", notes: str = "") -> Dict[str, Any]:
+    def import_external_claim(self, project: str, result: str, evidence: str = "", notes: str = "", task_id: Optional[str] = None, source: str = "") -> Dict[str, Any]:
         """Keep imported AI output as evidence/claim, never accepted project truth."""
         snapshot = self.maintainer.snapshot(project)
         task = snapshot["current_state"]["task"]
+        if not task:
+            raise ValueError("Select a current governed task before attaching a claim.")
+        if task_id and task_id != task["task_id"]:
+            raise ValueError("Claim target does not match this project's current task.")
         self.db._enqueue(
             """INSERT INTO work_evidence_links(link_id, project_scope, task_id, session_id, source_type, source_id, metadata, material_change, status, provenance)
                VALUES (?, ?, ?, NULL, 'external_ai_claim', ?, ?, 0, 'linked', 'human imported external result')""",
-            (str(uuid.uuid4()), snapshot["identity"]["scope"], task["task_id"] if task else None, str(uuid.uuid4()), json.dumps({"result": result, "evidence": evidence, "notes": notes}, sort_keys=True)),
+            (str(uuid.uuid4()), snapshot["identity"]["scope"], task["task_id"], str(uuid.uuid4()), json.dumps({"result": result, "evidence": evidence, "notes": notes, "source": source}, sort_keys=True)),
         ).result()
-        return {"imported": True, "accepted": False, "message": "Imported output is recorded as a claim/evidence reference only."}
+        return {"imported": True, "accepted": False, "target": {"project": snapshot["identity"]["name"], "task": task["title"]}, "message": "Imported output is recorded as an unaccepted claim/evidence reference only."}
+
+    # Discovery is deliberately repository-only.  It never creates a contract,
+    # records a baseline, or changes project truth until the founder confirms a
+    # separate onboarding proposal.
+    @staticmethod
+    def _git_at(path: Path, *args: str) -> Optional[str]:
+        try:
+            result = subprocess.run(["git", "-C", str(path), *args], check=False, capture_output=True, text=True, timeout=4)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    def discovery_roots(self) -> List[str]:
+        saved = self.preferences().get("discovery_roots")
+        return saved if isinstance(saved, list) and saved else ["/Users/chandan/Developer"]
+
+    def save_discovery_roots(self, roots: List[str]) -> Dict[str, Any]:
+        normalized = [str(Path(root).expanduser()) for root in roots if isinstance(root, str) and root.strip()]
+        if not normalized:
+            raise ValueError("At least one local discovery root is required.")
+        merged = self.preferences()
+        merged["discovery_roots"] = list(dict.fromkeys(normalized))
+        self.preferences_path.parent.mkdir(parents=True, exist_ok=True)
+        self.preferences_path.write_text(json.dumps(merged, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        return {"roots": merged["discovery_roots"]}
+
+    def discover_projects(self, roots: Optional[List[str]] = None) -> Dict[str, Any]:
+        roots = roots or self.discovery_roots()
+        maintained = {str(Path(s["identity"]["repository"]).resolve()): s for s in self.maintainer.projects() if s["identity"].get("repository")}
+        by_common: Dict[str, Dict[str, Any]] = {}
+        discovered: List[Dict[str, Any]] = []
+        for raw_root in roots:
+            root = Path(raw_root).expanduser()
+            if not root.is_dir():
+                continue
+            candidates = [child for child in root.iterdir() if child.is_dir() and not child.name.startswith(".")]
+            for path in sorted(candidates, key=lambda item: item.name.casefold()):
+                if not (path / ".git").exists():
+                    continue
+                resolved = str(path.resolve())
+                common = self._git_at(path, "rev-parse", "--git-common-dir")
+                common_path = str((path / common).resolve()) if common else resolved
+                remote = self._git_at(path, "remote", "get-url", "origin")
+                entry = {"name": path.name, "path": resolved, "remote": remote, "branch": self._git_at(path, "branch", "--show-current") or "detached", "head": self._git_at(path, "rev-parse", "--short", "HEAD"), "last_activity": self._git_at(path, "log", "-1", "--format=%cs %s"), "status": "DISCOVERED", "classification": "DISCOVERED"}
+                if resolved in maintained:
+                    entry.update({"status": "MAINTAINED", "classification": "MAINTAINED", "project": maintained[resolved]["identity"]["name"]})
+                elif common_path in by_common:
+                    entry.update({"status": "WORKTREE / DUPLICATE", "classification": "WORKTREE / DUPLICATE", "canonical_path": by_common[common_path]["path"]})
+                else:
+                    by_common[common_path] = entry
+                discovered.append(entry)
+        return {"roots": roots, "maintained_count": len([item for item in discovered if item["classification"] == "MAINTAINED"]), "discovered_count": len([item for item in discovered if item["classification"] == "DISCOVERED"]), "projects": discovered}
+
+    def onboarding_preview(self, path: str) -> Dict[str, Any]:
+        root = Path(path).expanduser().resolve()
+        if not root.is_dir() or not (root / ".git").exists():
+            raise ValueError("Select a discovered Git repository.")
+        remote = self._git_at(root, "remote", "get-url", "origin")
+        readme = next((candidate for candidate in (root / "README.md", root / "README", root / "readme.md") if candidate.exists()), None)
+        names = [item.name for item in root.iterdir() if item.is_file()]
+        hints = [name for name in names if name in {"package.json", "pyproject.toml", "build.gradle", "build.gradle.kts", "Cargo.toml", "go.mod", "Podfile"}]
+        suggested_scope = re.sub(r"[^a-z0-9]+", "-", root.name.casefold()).strip("-")
+        return {"status": "PROPOSED", "detected_from_repository": {"name": root.name, "path": str(root), "remote": remote, "readme_present": bool(readme), "framework_hints": hints, "recent_commits": self._git_at(root, "log", "-3", "--format=%h %s").splitlines() if self._git_at(root, "log", "-1", "--format=%h") else []}, "confirmed_project_truth": None, "suggested_scope": suggested_scope, "message": "Repository observations are not founder-confirmed project truth."}
+
+    def confirm_onboarding(self, path: str, scope: str, display_name: str, confirmed: bool) -> Dict[str, Any]:
+        if not confirmed:
+            return {"onboarded": False, "cancelled": True}
+        proposal = self.onboarding_preview(path)
+        if any(snapshot["identity"]["scope"] == scope for snapshot in self.maintainer.projects()):
+            raise ValueError("That Vidurai project scope already exists.")
+        from vidurai.daemon.capsules.contract_service import ContractService
+        from vidurai.daemon.capsules.contracts import ContractType
+        content = {"project_identity": scope, "display_name": display_name.strip() or proposal["detected_from_repository"]["name"], "canonical_repository": proposal["detected_from_repository"]["path"], "canonical_repository_remote": proposal["detected_from_repository"]["remote"], "mission": "Founder-confirmed project onboarding; product direction remains to be recorded.", "repository_detection": proposal["detected_from_repository"]}
+        contract = ContractService(self.db).create_contract(ContractType.PROJECT, content["display_name"], scope, content, "founder human-control onboarding confirmation")
+        ContractService(self.db).activate_contract(contract.contract_id)
+        return {"onboarded": True, "project": content["display_name"], "message": "Project onboarded from a founder-confirmed repository baseline. Product truth remains separate."}
 
     def control_task(self, project: str, action: str, confirmed: bool) -> Dict[str, Any]:
         """Record a founder pause/stop choice without changing accepted truth."""
@@ -276,14 +506,15 @@ class HumanControlService:
 
 
 def render_human_control_page(csrf_nonce: str = "") -> str:
-    """Small dependency-free local UI; normal views contain no internal IDs."""
+    """Small dependency-free UI with a human normal mode and explicit advanced evidence."""
     return """<!doctype html><html><head><meta charset='utf-8'><meta name='founder-csrf' content='__FOUNDER_CSRF__'><title>Vidurai — Personal Maintainer</title>
-<style>body{font:16px system-ui;margin:0;background:#f7f7f5;color:#18201d}.wrap{max-width:1100px;margin:auto;padding:24px}header{display:flex;justify-content:space-between;align-items:center}nav button,.actions button{margin:4px;padding:9px 12px}.card{background:#fff;border:1px solid #d9ddd8;border-radius:10px;padding:16px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.muted{color:#58625c}.warn{border-left:4px solid #a66a00;padding-left:10px}.hidden{display:none}textarea,input,select{width:100%;padding:8px;margin:5px 0}button.primary{background:#145c3b;color:white;border:0;border-radius:6px}h1{margin:0}</style></head><body><main class='wrap'>
+<style>body{font:16px system-ui;margin:0;background:#f7f7f5;color:#18201d}.wrap{max-width:1120px;margin:auto;padding:24px}header{display:flex;justify-content:space-between;align-items:center;gap:12px}nav button,.actions button{margin:4px;padding:9px 12px}.card{background:#fff;border:1px solid #d9ddd8;border-radius:10px;padding:16px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.muted{color:#58625c}.warn{border-left:4px solid #a66a00;padding-left:10px}.hidden{display:none}textarea,input,select{width:100%;padding:8px;margin:5px 0;box-sizing:border-box}button.primary{background:#145c3b;color:white;border:0;border-radius:6px}button.card{text-align:left}h1{margin:0}h3{margin-bottom:6px}ul{margin-top:5px}.tag{font-size:.8em;color:#58625c}</style></head><body><main class='wrap'>
 <header><div><h1>Vidurai</h1><div class='muted'>Your project continuity. Your execution choice.</div></div><div id='needs'></div></header>
-<nav><button onclick='show("projects")'>Projects</button><button onclick='show("project")'>Project</button><button onclick='show("task")'>Task</button><button onclick='show("context")'>Context / Handoff</button><button onclick='show("activity")'>Activity / Warnings</button></nav>
-<section id='projects' class='view'><h2>Projects</h2><div id='projectCards' class='grid'></div></section>
+<nav><button onclick='show("projects")'>Projects</button><button onclick='show("discovery")'>Discover projects</button><button onclick='show("project")'>Project</button><button onclick='show("task")'>Current task</button><button onclick='show("context")'>Context / handoff</button><button onclick='show("activity")'>Activity / warnings</button></nav>
+<section id='projects' class='view'><h2>Projects</h2><div id='summary' class='muted'></div><div id='projectCards' class='grid'></div></section>
+<section id='discovery' class='view hidden'><h2>Discover projects</h2><p class='muted'>Discovery reads local Git repositories only. It never starts work or adds a project without your confirmation.</p><label>Discovery root<input id='discoveryRoot' value='/Users/chandan/Developer'></label><button onclick='discover()'>Review discovered repositories</button><div id='discovered'></div></section>
 <section id='project' class='view hidden'><h2 id='projectTitle'>Project</h2><div id='projectDetail'></div></section>
-<section id='task' class='view hidden'><h2>Task preview</h2><label>Project<select id='taskProject'></select></label><label>What would you like to do?<textarea id='goal' rows='3' placeholder='Describe the outcome.'></textarea></label><label>Execution style<select id='mode'><option value='auto'>Auto</option><option value='lean'>Lean</option><option value='guarded'>Guarded</option><option value='strict'>Strict</option><option value='manual'>Manual</option></select></label><button onclick='previewTask()'>Preview</button><div id='preview' class='card hidden'></div><div id='startBox' class='card hidden'><h3>Start Work</h3><p>This confirmation does not launch a worker. Choose a portable or manual route, or supply a worker label that you will use yourself.</p><label>Worker / provider<input id='provider' placeholder='Portable handoff or a provider you choose'></label><button onclick='cancelStart()'>Cancel</button><button class='primary' onclick='confirmStart()'>Start</button></div></section>
-<section id='context' class='view hidden'><h2>Context / Handoff</h2><label>Project<select id='contextProject'></select></label><div class='actions'><button onclick='getContext("coding_implementation")'>Coding / implementation</button><button onclick='getContext("general_chat_research")'>General chat / research</button><button onclick='getContext("review_verification")'>Review / verification</button></div><textarea id='contextText' rows='16' readonly placeholder='Choose a portable context package.'></textarea><button onclick='copyContext()'>Copy context</button><button onclick='downloadContext()'>Save context package</button><button onclick='prepareHandoff()'>Prepare handoff</button></section>
-<section id='activity' class='view hidden'><h2>Activity / Warnings</h2><div id='warnings'></div><div class='card'><h3>Bring back external work</h3><p class='muted'>Imported output remains an unaccepted claim until governed evidence and a human decision say otherwise.</p><textarea id='claim' rows='3' placeholder='Result or notes from external work'></textarea><button onclick='importClaim()'>Attach claim</button></div></section>
-</main><script>let selected=null,lastContext='';const founderCsrf=document.querySelector('meta[name="founder-csrf"]').content;const api=(p,o)=>{let x=o||{};if(x.method&&x.method!=='GET'){x.headers={...(x.headers||{}),'X-Founder-CSRF':founderCsrf};x.credentials='same-origin'}return fetch('/api/maintainer/'+p,x).then(r=>r.json())};function esc(s){return String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}function show(id){document.querySelectorAll('.view').forEach(x=>x.classList.add('hidden'));document.getElementById(id).classList.remove('hidden')}function options(projects){return projects.map(p=>`<option value="${esc(p.scope)}">${esc(p.name)}</option>`).join('')}async function load(){let d=await api('projects');let cards=document.getElementById('projectCards');cards.innerHTML=d.projects.map(p=>`<button class="card" onclick="openProject('${esc(p.scope)}')"><b>${esc(p.name)} — ${esc(p.status)}</b><p>${esc(p.current_task||'No current task')}</p><p class="muted">${esc(p.next_action)}</p></button>`).join('');['taskProject','contextProject'].forEach(id=>document.getElementById(id).innerHTML=options(d.projects));document.getElementById('needs').textContent=d.needs_you.length?`${d.needs_you.length} needs you`:'Nothing needs you'}async function openProject(scope){selected=scope;let d=await api('project?project='+encodeURIComponent(scope));document.getElementById('projectTitle').textContent=d.project;document.getElementById('projectDetail').innerHTML=`<div class="card"><h3>Where are we?</h3><pre>${esc(JSON.stringify(d.where_are_we.accepted_truth,null,2))}</pre></div><div class="card"><h3>Current work</h3><p>${esc(d.current_work.task||'No approved task is active.')} — ${esc(d.current_work.status)}</p></div><div class="card"><h3>What changed?</h3><pre>${esc(JSON.stringify(d.what_changed.repository_evidence,null,2))}</pre></div><div class="card"><h3>What needs me?</h3><p>${esc(d.what_needs_me.join(' ')||'Nothing pending.')}</p></div><div class="card"><h3>What must not drift?</h3><p>${esc(d.must_not_drift.join('; '))}</p><h3>Next</h3><p>${esc(d.next)}</p></div>`;show('project');await warnings(scope)}async function previewTask(){let project=document.getElementById('taskProject').value,goal=document.getElementById('goal').value,mode=document.getElementById('mode').value;let d=await api('preview?project='+encodeURIComponent(project)+'&goal='+encodeURIComponent(goal)+'&mode='+mode);let p=document.getElementById('preview');p.innerHTML=`<b>Task understood:</b> ${esc(d.task_understood)}<br>Existing direction: ${d.existing_direction_found?'Yes':'No'}<br>Research needed: ${d.research_needed?'Yes':'No'}<br>Review needed: ${d.review_needed?'Yes':'No'}<br>Recommended execution: ${esc(d.recommended_execution)}<br>Human decision now: ${d.human_decision_required_now?'Yes':'No'}`;p.classList.remove('hidden');document.getElementById('startBox').classList.remove('hidden')}function cancelStart(){document.getElementById('startBox').classList.add('hidden');document.getElementById('preview').insertAdjacentHTML('beforeend','<p class="muted">Start cancelled. Nothing changed.</p>')}async function confirmStart(){let payload={project:document.getElementById('taskProject').value,goal:document.getElementById('goal').value,mode:document.getElementById('mode').value,providers:{implementation:document.getElementById('provider').value||'portable_handoff'},confirmed:true};let d=await api('start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});alert(d.started?'Task started. No worker launched.':'Task was not started.');load()}async function getContext(profile){let project=document.getElementById('contextProject').value;let d=await api('context?project='+encodeURIComponent(project)+'&profile='+profile);lastContext=d.markdown;document.getElementById('contextText').value=lastContext}function copyContext(){navigator.clipboard?.writeText(lastContext)}function downloadContext(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lastContext],{type:'text/markdown'}));a.download='vidurai-context.md';a.click()}async function prepareHandoff(){let project=document.getElementById('contextProject').value;let d=await api('handoff?project='+encodeURIComponent(project));document.getElementById('contextText').value=d.markdown;lastContext=d.markdown}async function warnings(scope){let d=await api('project?project='+encodeURIComponent(scope||selected||document.getElementById('taskProject').value));document.getElementById('warnings').innerHTML=(d.warnings||[]).map(w=>`<div class="card warn"><b>${esc(w.code.replaceAll('_',' '))}</b><p>${esc(w.message)}</p><p>${esc(w.recommendation)}</p></div>`).join('')||'<p class="muted">No active governance warnings.</p>'}async function importClaim(){let result=document.getElementById('claim').value;let project=selected||document.getElementById('taskProject').value;let d=await api('claim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project,result})});alert(d.message);document.getElementById('claim').value=''}load();</script></body></html>""".replace("__FOUNDER_CSRF__", csrf_nonce)
+<section id='task' class='view hidden'><h2>Current task</h2><label>Project<select id='taskProject' onchange='currentTask()'></select></label><div id='currentTask' class='card'></div><details class='card'><summary>Start a different task</summary><p class='muted'>Preview is read-only. Activation makes a governed task current but never launches an AI.</p><label>Outcome<textarea id='goal' rows='3' placeholder='Describe the outcome.'></textarea></label><label>Execution style<select id='mode'><option value='auto'>Auto</option><option value='lean'>Lean</option><option value='guarded'>Guarded</option><option value='strict'>Strict</option><option value='manual'>Manual</option></select></label><button onclick='previewTask()'>Preview</button><div id='preview' class='hidden'></div><div id='startBox' class='card hidden'><h3>Activate task</h3><p>Activation does not launch a worker.</p><button onclick='cancelStart()'>Cancel</button><button class='primary' onclick='confirmStart()'>Activate task</button></div></details></section>
+<section id='context' class='view hidden'><h2>Context / handoff</h2><label>Project<select id='contextProject'></select></label><label>Capability<select id='profile'><option value='coding_implementation'>Coding / implementation</option><option value='general_chat_research'>General chat / research</option><option value='review_verification'>Review / verification</option></select></label><label>Destination<select id='destination'><option value='manual'>Manual export</option><option value='codex'>Codex (portable)</option><option value='claude_code'>Claude Code (portable)</option><option value='antigravity'>Antigravity (portable)</option><option value='chatgpt'>ChatGPT (portable)</option><option value='gemini'>Gemini (portable)</option><option value='generic'>Generic worker (portable)</option></select></label><div class='actions'><button onclick='getContext()'>Preview context</button><button onclick='prepareHandoff()'>Prepare handoff</button><button onclick='copyContext()'>Copy</button><button onclick='downloadContext("md")'>Save Markdown</button><button onclick='downloadContext("json")'>Save JSON</button></div><p id='handoffStatus' class='muted'></p><textarea id='contextText' rows='16' readonly placeholder='Choose a capability-specific package.'></textarea></section>
+<section id='activity' class='view hidden'><h2>Activity / warnings</h2><label>Project<select id='activityProject' onchange='activity()'></select></label><div id='warnings'></div><div id='activityList'></div><div class='card'><h3>Bring back external work</h3><p id='claimTarget' class='muted'>Select a project with a current task.</p><label>Source or provider (optional)<input id='claimSource' placeholder='For example: Claude, contractor, manual work'></label><label>Result / notes<textarea id='claim' rows='3'></textarea></label><button onclick='importClaim()'>Attach as unaccepted claim</button></div></section>
+</main><script>let selected=null,lastContext='',lastPackage=null,projectRows=[];const founderCsrf=document.querySelector('meta[name="founder-csrf"]').content;const api=(p,o)=>{let x=o||{};if(x.method&&x.method!=='GET'){x.headers={...(x.headers||{}),'X-Founder-CSRF':founderCsrf};x.credentials='same-origin'}return fetch('/api/maintainer/'+p,x).then(async r=>{let d=await r.json();if(!r.ok)throw new Error(d.detail||'Request failed');return d})};const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));const list=(items,empty='Nothing recorded.')=>items?.length?'<ul>'+items.map(x=>'<li>'+esc(typeof x==='object'?(x.summary||x.message||x.code):x)+'</li>').join('')+'</ul>':'<p class="muted">'+esc(empty)+'</p>';function show(id){document.querySelectorAll('.view').forEach(x=>x.classList.add('hidden'));document.getElementById(id).classList.remove('hidden')}function options(ps){return ps.map(p=>'<option value="'+esc(p.scope)+'">'+esc(p.name)+'</option>').join('')}async function load(){let d=await api('projects');projectRows=d.projects;document.getElementById('projectCards').innerHTML=d.projects.map(p=>'<button class="card" data-scope="'+esc(p.scope)+'"><b>'+esc(p.name)+' — '+esc(p.status)+'</b><p>'+esc(p.current_task||'No current task')+'</p><p class="muted">'+esc(p.next_action)+'</p></button>').join('');document.querySelectorAll('#projectCards button').forEach(b=>b.onclick=()=>openProject(b.dataset.scope));document.getElementById('summary').textContent='Maintained projects: '+d.projects.length+' · Needs you: '+d.needs_you.length;['taskProject','contextProject','activityProject'].forEach(id=>document.getElementById(id).innerHTML=options(d.projects));document.getElementById('needs').textContent=d.needs_you.length?d.needs_you.length+' needs you':'Nothing needs you';currentTask();activity()}async function openProject(scope){selected=scope;let d=await api('project?project='+encodeURIComponent(scope));let repo=d.what_changed.repository_evidence;document.getElementById('projectTitle').textContent=d.project;document.getElementById('projectDetail').innerHTML='<div class="card"><h3>Where are we?</h3><p><b>Phase:</b> '+esc(d.where_are_we.phase||'Not recorded')+'</p><p><b>Product:</b> '+esc(d.where_are_we.mission||'Not recorded')+'</p><h3>Accepted</h3>'+list(d.where_are_we.accepted_truth.frozen_decisions||d.where_are_we.accepted_truth.accepted_completed_work,'No concise accepted item is recorded.')+'</div><div class="card"><h3>Current work</h3><p><b>'+esc(d.current_work.task||'No approved current task')+'</b></p><p>'+esc(d.current_work.status)+'</p><button id="viewTask">View task</button><button id="prepareContext">Prepare context</button></div><div class="card"><h3>Repository</h3><p>Branch: '+esc(repo.branch||'Unavailable')+' · Current revision: '+esc(repo.head?repo.head.slice(0,8):'Unavailable')+'</p><p>'+esc(repo.clean===false?'Uncommitted activity detected. This is working evidence, not founder acceptance.':'No uncommitted activity detected.')+'</p>'+list(repo.changed_files,'No changed files listed.')+'<button id="reviewRepo">Review repository changes</button></div><div class="card"><h3>What needs me?</h3>'+list(d.what_needs_me,'Nothing pending.')+'<h3>What should happen next?</h3><p>'+esc(d.next)+'</p><h3>Must not drift</h3>'+list(d.must_not_drift)+'</div><details class="card"><summary>Advanced / Evidence / JSON</summary><pre>'+esc(JSON.stringify(d.advanced_evidence,null,2))+'</pre></details>';document.getElementById('viewTask').onclick=()=>show('task');document.getElementById('prepareContext').onclick=()=>show('context');document.getElementById('reviewRepo').onclick=reconcilePreview;show('project')}async function currentTask(){let p=document.getElementById('taskProject').value;if(!p)return;let d=await api('project?project='+encodeURIComponent(p));let work=d.current_work;document.getElementById('currentTask').innerHTML=work.task?'<h3>Current task</h3><p><b>'+esc(work.task)+'</b></p><p>'+esc(work.status)+'</p><button id="taskContext">Prepare context</button><button id="taskExecution">Configure execution</button>':'<h3>No current approved task</h3><p class="muted">Use the separate form below only when you intend to propose a different task.</p>';if(work.task){document.getElementById('taskContext').onclick=()=>show('context');document.getElementById('taskExecution').onclick=()=>show('context')}}async function previewTask(){let p=document.getElementById('taskProject').value,g=document.getElementById('goal').value,m=document.getElementById('mode').value;let d=await api('preview?project='+encodeURIComponent(p)+'&goal='+encodeURIComponent(g)+'&mode='+m);let e=document.getElementById('preview');e.className='card';e.innerHTML='<h3>Preview — read only</h3><p>'+esc(d.task_understood)+'</p><p>Recommended execution: '+esc(d.recommended_execution)+' · Research: '+(d.research_needed?'needed':'not needed')+' · Review: '+(d.review_needed?'needed':'not needed')+'</p>';document.getElementById('startBox').classList.remove('hidden')}function cancelStart(){document.getElementById('startBox').classList.add('hidden');document.getElementById('preview').insertAdjacentHTML('beforeend','<p class="muted">Cancelled. Nothing changed.</p>')}async function confirmStart(){let d=await api('start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:document.getElementById('taskProject').value,goal:document.getElementById('goal').value,mode:document.getElementById('mode').value,providers:{},confirmed:true})});alert(d.started?'Task activated. No worker launched.':'Task was not activated.');load()}async function getContext(){let p=document.getElementById('contextProject').value,profile=document.getElementById('profile').value;let d=await api('context?project='+encodeURIComponent(p)+'&profile='+profile);lastContext=d.markdown;lastPackage=d.canonical_context;document.getElementById('contextText').value=lastContext;document.getElementById('handoffStatus').textContent='Preview only — no handoff record or worker dispatch exists.'}async function prepareHandoff(){let p=document.getElementById('contextProject').value,profile=document.getElementById('profile').value,dest=document.getElementById('destination').value;let d=await api('handoff?project='+encodeURIComponent(p)+'&profile='+profile+'&destination='+dest);lastContext=d.markdown;lastPackage=d.package;document.getElementById('contextText').value=lastContext;document.getElementById('handoffStatus').textContent='Package prepared for '+dest+'. No worker was launched and no governed handoff was persisted.'}function copyContext(){navigator.clipboard?.writeText(lastContext)}function downloadContext(kind){let content=kind==='json'?JSON.stringify(lastPackage,null,2):lastContext;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:kind==='json'?'application/json':'text/markdown'}));a.download='vidurai-context.'+kind;a.click()}async function activity(){let p=document.getElementById('activityProject').value;if(!p)return;let d=await api('project?project='+encodeURIComponent(p));document.getElementById('warnings').innerHTML=(d.warnings||[]).map(w=>'<div class="card warn"><b>What happened:</b> '+esc(w.code.replaceAll('_',' '))+'<p><b>Why it matters:</b> '+esc(w.message)+'</p><p><b>Recommended action:</b> '+esc(w.recommendation)+'</p></div>').join('')||'<p class="muted">No active governance warnings.</p>';document.getElementById('activityList').innerHTML='<div class="card"><h3>Activity</h3>'+list(d.activity,'No recorded task activity.')+list(d.ai_claims,'No AI claims.')+'</div>';document.getElementById('claimTarget').textContent=d.current_work.task?'Project: '+d.project+' · Task: '+d.current_work.task:'No current governed task is available for a claim target.'}async function importClaim(){let p=document.getElementById('activityProject').value;let d=await api('claim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:p,result:document.getElementById('claim').value,source:document.getElementById('claimSource').value})});alert(d.message);activity()}async function reconcilePreview(){let r=await api('reconcile-preview?project='+encodeURIComponent(selected));let e=r.repository_evidence;alert('Repository preview — branch: '+(e.branch||'unavailable')+', revision: '+(e.head||'unavailable')+', changed files: '+(e.changed_file_count||0)+'. This is read-only. A working baseline is not founder acceptance.')}async function discover(){let root=document.getElementById('discoveryRoot').value;let d=await api('discovery?root='+encodeURIComponent(root));document.getElementById('discovered').innerHTML='<p class="muted">Maintained: '+d.maintained_count+' · Discovered: '+d.discovered_count+'</p>'+d.projects.map((x,i)=>'<div class="card"><b>'+esc(x.name)+' — '+esc(x.status)+'</b><p>'+esc(x.path)+'</p><p class="muted">'+esc(x.branch)+' · '+esc(x.last_activity||'No commit information')+'</p>'+(x.classification==='DISCOVERED'?'<button data-index="'+i+'">Add to Vidurai</button>':'')+'</div>').join('');document.querySelectorAll('#discovered button').forEach(b=>b.onclick=()=>onboardPreview(d.projects[Number(b.dataset.index)].path))}async function onboardPreview(path){let d=await api('onboarding-preview?path='+encodeURIComponent(path));alert('Proposed baseline for '+d.detected_from_repository.name+'. Detected repository facts are not confirmed product truth. Cancelled; no project was added.')}load();</script></body></html>""".replace("__FOUNDER_CSRF__", csrf_nonce)
