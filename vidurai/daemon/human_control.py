@@ -32,6 +32,7 @@ PORTABLE_WORKERS = (
     ("generic_reviewer", "Generic reviewer"),
 )
 _STOPWORDS = {"the", "and", "with", "for", "from", "that", "this", "task", "work", "existing", "current", "including", "restore", "fix", "consolidated", "enhancement", "project", "ikhalsa", "vidurai"}
+_EXCLUDED_CONTEXT_PARTS = {".git", ".venv", "venv", "site-packages", "__pycache__", "node_modules", "build", "dist", "scratch", ".gradle", "generated"}
 
 
 class HumanControlService:
@@ -199,7 +200,7 @@ class HumanControlService:
                 if len(likely_files) >= 12 or not path.is_file() or ".git" in path.parts:
                     continue
                 relative = str(path.relative_to(root))
-                if any(part in {"build", ".gradle"} for part in path.relative_to(root).parts):
+                if any(part.casefold() in _EXCLUDED_CONTEXT_PARTS for part in path.relative_to(root).parts):
                     continue
                 word_source = re.sub(r"([a-z])([A-Z])", r"\1 \2", path.name)
                 if any(token in set(re.findall(r"[a-zA-Z]+", word_source.casefold())) for token in keywords):
@@ -211,6 +212,25 @@ class HumanControlService:
             "repository_note": repository.get("note"),
         }
 
+    def _context_rules(self, snapshot: Dict[str, Any]) -> Dict[str, List[str]]:
+        rules = snapshot["no_drift"]
+        do_not_reopen = [item for item in rules if any(word in item.casefold() for word in ("canonical", "identity", "direction", "isolated"))]
+        not_authorized = [item for item in rules if any(word in item.casefold() for word in ("merge", "push", "release", "approval", "authority"))]
+        do_not_change = [item for item in rules if item not in do_not_reopen and item not in not_authorized]
+        return {"do_not_reopen": do_not_reopen, "do_not_change": do_not_change, "not_authorized": not_authorized}
+
+    def _material_accepted_facts(self, snapshot: Dict[str, Any]) -> List[str]:
+        task = snapshot["current_state"]["task"]
+        facts: List[str] = []
+        if task and task.get("approval_state") == "approved":
+            facts.append(f"The current task is founder-approved: {task['title']}")
+        for value in self._human_list(snapshot["identity"].get("mission")):
+            facts.append(value)
+        for rule in snapshot["no_drift"]:
+            if any(word in rule.casefold() for word in ("scripture", "content", "isolated", "merge", "push", "release", "authorization")):
+                facts.append(rule if rule.startswith("Do not ") else rule)
+        return list(dict.fromkeys(facts))[:8]
+
     def _profile_content(self, project: str, profile: str) -> Dict[str, Any]:
         if profile not in CONTEXT_PROFILES:
             raise ValueError("Unsupported portable-context profile.")
@@ -218,7 +238,7 @@ class HumanControlService:
         canonical = self.canonical_context(project)
         task = snapshot["current_state"]["task"]
         repo = self._task_repository_context(snapshot)
-        common = {"project": snapshot["identity"]["name"], "task": canonical["task"], "accepted_facts": self._current_truth(snapshot), "no_drift": snapshot["no_drift"], "repository": repo}
+        common = {"project": snapshot["identity"]["name"], "task": canonical["task"], "accepted_facts": self._material_accepted_facts(snapshot), "rules": self._context_rules(snapshot), "repository": repo}
         if profile == "coding_implementation":
             return {**common, "capability": "Coding / implementation", "implementation_goal": task["objective"] if task else None,
                     "accepted_behaviour": task.get("approved_scope", []) if task else [], "remaining_work": canonical["remaining_work"],
@@ -233,7 +253,8 @@ class HumanControlService:
         return {**common, "capability": "Review / verification", "work_under_review": task["title"] if ready else None,
                 "claimed_changes": snapshot["ai_claims"], "available_evidence": snapshot["recent_activity"],
                 "risk_points": snapshot["drag_signals"], "verification_questions": task.get("acceptance_criteria", []) if task else [],
-                "instruction": "Independently verify; do not implement changes." if ready else "Nothing is ready for implementation review. Do not implement work from this package."}
+                "verification_questions": task.get("acceptance_criteria", []) if ready and task else [],
+                "instruction": "Independently verify; do not implement changes." if ready else "Nothing is ready for implementation review. No implementation evidence is currently available to verify."}
 
     def dashboard(self) -> Dict[str, Any]:
         projects = []
@@ -259,11 +280,11 @@ class HumanControlService:
             "where_are_we": {"accepted_truth": self._current_truth(snapshot), "phase": current["phase"], "mission": snapshot["identity"]["mission"]},
             "current_work": {"task": task["title"] if task else None, "status": current["task_status"].replace("_", " "), "execution": self.execution_selection(snapshot["identity"]["scope"], task["task_id"] if task else None)},
             "what_changed": {"repository_evidence": self._public_repository(snapshot["repository_evidence"]), "recent_accepted_work": current["recent_accepted_work"], "untracked_work": bool(snapshot["repository_evidence"].get("activity_detected"))},
-            "activity": snapshot["recent_activity"],
+            "activity": self.activity(project),
             "what_needs_me": [item["summary"] for item in snapshot["human_attention"]],
             "must_not_drift": snapshot["no_drift"],
             "next": re.sub(r"\.{2,}$", ".", snapshot["next_action"]),
-            "ai_claims": snapshot["ai_claims"],
+            "ai_claims": self.external_claims(project),
             "warnings": snapshot["drag_signals"],
             "advanced_evidence": {"accepted_state": self._public_accepted_truth(snapshot["accepted_project_truth"]), "repository": self._public_repository(snapshot["repository_evidence"]), "history": snapshot["historical_decisions"]},
         }
@@ -274,6 +295,32 @@ class HumanControlService:
             for attention in snapshot["human_attention"]:
                 items.append({"project": snapshot["identity"]["name"], "kind": attention["kind"], "summary": attention["summary"]})
         return items
+
+    def _record_activity(self, scope: str, task_id: Optional[str], kind: str, summary: str, details: Optional[Dict[str, Any]] = None) -> None:
+        """Persist only explicit human actions, never previews or reads."""
+        self.db._enqueue(
+            """INSERT INTO work_evidence_links(link_id, project_scope, task_id, session_id, source_type, source_id, metadata, material_change, status, provenance)
+               VALUES (?, ?, ?, NULL, 'human_control_activity', ?, ?, 0, 'linked', 'founder human-control activity')""",
+            (str(uuid.uuid4()), scope, task_id, kind.lower(), json.dumps({"kind": kind, "summary": summary, "details": details or {}, "status": "UNACCEPTED"}, sort_keys=True)),
+        ).result()
+
+    def activity(self, project: str) -> List[Dict[str, Any]]:
+        snapshot = self.maintainer.snapshot(project)
+        scope = snapshot["identity"]["scope"]
+        with self.db.get_connection_for_reading() as conn:
+            rows = conn.execute(
+                """SELECT source_type, source_id, metadata, observed_at, status FROM work_evidence_links
+                   WHERE project_scope=? AND source_type IN ('human_control_activity', 'external_ai_claim', 'execution_selection', 'repository_working_baseline')
+                   ORDER BY observed_at DESC, rowid DESC LIMIT 50""", (scope,)
+            ).fetchall()
+        result = []
+        for row in rows:
+            metadata = json.loads(row["metadata"])
+            result.append({"kind": metadata.get("kind", row["source_type"]), "summary": metadata.get("summary", "External AI claim attached" if row["source_type"] == "external_ai_claim" else row["source_type"].replace("_", " ").title()), "source": metadata.get("source") or row["source_id"], "status": metadata.get("status", "UNACCEPTED" if row["source_type"] == "external_ai_claim" else row["status"]), "timestamp": row["observed_at"], "details": metadata})
+        return result
+
+    def external_claims(self, project: str) -> List[Dict[str, Any]]:
+        return [item for item in self.activity(project) if item["kind"] == "external_ai_claim" or item["details"].get("result")]
 
     def task_preview(self, project: str, goal: str, mode: str = "auto") -> Dict[str, Any]:
         """Pure preview: it must not create a task, session, or worker."""
@@ -295,6 +342,14 @@ class HumanControlService:
             "warnings": intake["drag_signals"],
             "can_start": not intake["human_decision_required_now"],
         }
+
+    def execution_configuration(self, project: str, mode: str = "auto") -> Dict[str, Any]:
+        snapshot = self.maintainer.snapshot(project)
+        task = snapshot["current_state"]["task"]
+        if not task:
+            raise ValueError("No current governed task is available to configure.")
+        preview = self.task_preview(project, task["objective"], mode)
+        return {"project": snapshot["identity"]["name"], "task": task["title"], "task_goal": task["objective"], "task_id": task["task_id"], "status": task["maintainer_state"]["status"], "execution_styles": [item.upper() for item in HUMAN_EXECUTION_MODES], "recommendation": preview, "worker_routes": self.workers(), "activation_launches_ai": False}
 
     def start_confirmation(self, project: str, goal: str, mode: str = "auto", providers: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         """Render confirmation data only; cancelling this result has no side effect."""
@@ -350,11 +405,11 @@ class HumanControlService:
         if context["task"]:
             lines.extend(["", "## Task", context["task"]["goal"], "", "## Status", context["task"]["status"].replace("_", " ")])
         lines.extend(["", "## Working instruction", context["instruction"], "", "## Accepted facts"])
-        accepted_items = self._human_list(context["accepted_facts"].get("frozen_decisions", []))
+        accepted_items = self._human_list(context["accepted_facts"])
         if accepted_items:
             lines.extend(f"- {item}" for item in accepted_items)
         else:
-            lines.append("- Refer to the governed task and project direction.")
+            lines.append("- No task-specific accepted fact is recorded.")
         if title.startswith("Coding"):
             lines.extend(["", "## Likely relevant files"])
             if context["repository"]["likely_files"]:
@@ -379,22 +434,26 @@ class HumanControlService:
             else:
                 lines.append("- No unresolved question is recorded.")
         else:
-            lines.extend(["", "## Review readiness", context["instruction"], "", "## Verification questions"])
+            lines.extend(["", "## Review readiness", context["instruction"]])
             if context["verification_questions"]:
+                lines.extend(["", "## Verification questions"])
                 lines.extend(f"- {item}" for item in context["verification_questions"])
+        for heading, key in (("Do not reopen", "do_not_reopen"), ("Do not change", "do_not_change"), ("Not authorized", "not_authorized")):
+            lines.extend(["", f"## {heading}"])
+            values = context["rules"][key]
+            if values:
+                lines.extend(f"- {item}" for item in values)
             else:
-                lines.append("- No completed implementation criteria are available to review.")
-        lines.extend(["", "## Do not reopen"])
-        if context["no_drift"]:
-            lines.extend(f"- {item}" for item in context["no_drift"])
-        else:
-            lines.append("- No project-specific rule recorded.")
+                lines.append("- No project-specific rule recorded.")
         return "\n".join(lines) + "\n"
 
     def prepare_handoff(self, project: str, profile: str = "coding_implementation", destination: str = "manual") -> Dict[str, Any]:
         """Prepare, but do not dispatch, a current provider-neutral handoff."""
         package = self.portable_handoff(project, profile)
-        return {"prepared": True, "worker_launched": False, "destination": destination, "what_will_be_sent": ["Current governed task", "Capability-specific provider-neutral context", "Relevant repository evidence"], "what_will_not_be_sent": ["Founder-control token", "Other-project context", "Unaccepted claims as accepted truth"], "package": package, "choices": self.workers()}
+        snapshot = self.maintainer.snapshot(project)
+        task = snapshot["current_state"]["task"]
+        self._record_activity(snapshot["identity"]["scope"], task["task_id"] if task else None, "HANDOFF", "Portable handoff prepared", {"destination": destination, "profile": profile})
+        return {"prepared": True, "worker_launched": False, "destination": destination, "destination_effect": "Destination labels package metadata only; they do not activate work or launch a worker.", "what_will_be_sent": ["Current governed task", "Capability-specific provider-neutral context", "Relevant repository evidence"], "what_will_not_happen": ["No task activation", "No worker launch", "No founder decision or accepted-truth change"], "package": package, "choices": self.workers()}
 
     def import_external_claim(self, project: str, result: str, evidence: str = "", notes: str = "", task_id: Optional[str] = None, source: str = "") -> Dict[str, Any]:
         """Keep imported AI output as evidence/claim, never accepted project truth."""
@@ -404,12 +463,14 @@ class HumanControlService:
             raise ValueError("Select a current governed task before attaching a claim.")
         if task_id and task_id != task["task_id"]:
             raise ValueError("Claim target does not match this project's current task.")
+        if not result.strip():
+            raise ValueError("Describe the external result before attaching a claim.")
         self.db._enqueue(
             """INSERT INTO work_evidence_links(link_id, project_scope, task_id, session_id, source_type, source_id, metadata, material_change, status, provenance)
                VALUES (?, ?, ?, NULL, 'external_ai_claim', ?, ?, 0, 'linked', 'human imported external result')""",
-            (str(uuid.uuid4()), snapshot["identity"]["scope"], task["task_id"], str(uuid.uuid4()), json.dumps({"result": result, "evidence": evidence, "notes": notes, "source": source}, sort_keys=True)),
+            (str(uuid.uuid4()), snapshot["identity"]["scope"], task["task_id"], source.strip() or "external", json.dumps({"kind": "external_ai_claim", "result": result, "evidence": evidence, "notes": notes, "source": source.strip() or "External", "target": {"project": snapshot["identity"]["name"], "task": task["title"]}, "status": "UNACCEPTED"}, sort_keys=True)),
         ).result()
-        return {"imported": True, "accepted": False, "target": {"project": snapshot["identity"]["name"], "task": task["title"]}, "message": "Imported output is recorded as an unaccepted claim/evidence reference only."}
+        return {"imported": True, "accepted": False, "status": "UNACCEPTED", "target": {"project": snapshot["identity"]["name"], "task": task["title"]}, "message": "Claim attached as unaccepted evidence."}
 
     # Discovery is deliberately repository-only.  It never creates a contract,
     # records a baseline, or changes project truth until the founder confirms a
@@ -485,7 +546,17 @@ class HumanControlService:
         content = {"project_identity": scope, "display_name": display_name.strip() or proposal["detected_from_repository"]["name"], "canonical_repository": proposal["detected_from_repository"]["path"], "canonical_repository_remote": proposal["detected_from_repository"]["remote"], "mission": "Founder-confirmed project onboarding; product direction remains to be recorded.", "repository_detection": proposal["detected_from_repository"]}
         contract = ContractService(self.db).create_contract(ContractType.PROJECT, content["display_name"], scope, content, "founder human-control onboarding confirmation")
         ContractService(self.db).activate_contract(contract.contract_id)
+        self._record_activity(scope, None, "ONBOARDING", "Repository baseline confirmed for onboarding", {"repository": content["canonical_repository"]})
         return {"onboarded": True, "project": content["display_name"], "message": "Project onboarded from a founder-confirmed repository baseline. Product truth remains separate."}
+
+    def confirm_reconciliation(self, project: str, confirmed: bool) -> Dict[str, Any]:
+        if not confirmed:
+            return {"recorded": False, "cancelled": True}
+        snapshot = self.maintainer.snapshot(project)
+        result = self.maintainer.reconcile(project, confirm=True)
+        task = snapshot["current_state"]["task"]
+        self._record_activity(snapshot["identity"]["scope"], task["task_id"] if task else None, "RECONCILIATION", "Working repository baseline confirmed", {"accepted_truth_changed": False})
+        return result
 
     def control_task(self, project: str, action: str, confirmed: bool) -> Dict[str, Any]:
         """Record a founder pause/stop choice without changing accepted truth."""

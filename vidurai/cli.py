@@ -39,6 +39,7 @@ from vidurai.config import VIDURAI_HOME
 # This MUST match vidurai/__version__.py
 __version__ = "2.2.0"
 
+
 # ============================================================================
 # LAZY LOADING HELPERS
 # These functions check availability without importing heavy modules
@@ -119,6 +120,15 @@ def cli():
         vidurai server                         # Start MCP server
     """
     pass
+
+
+@cli.command("install-launcher")
+def install_launcher():
+    """Install the personal ``vidurai`` command for new ordinary zsh shells."""
+    from vidurai.launcher import install_user_launcher
+    result = install_user_launcher(sys.executable)
+    click.echo(f"Installed {result['launcher']}")
+    click.echo(f"Added an idempotent PATH entry to {result['profile']}")
 
 
 # ============================================================================

@@ -18,7 +18,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from vidurai.config import VIDURAI_HOME
-from vidurai.daemon.human_control import HumanControlService, render_human_control_page
+from vidurai.daemon.human_control import HumanControlService
+from vidurai.daemon.human_control_ui import render_human_control_page_v3
 from vidurai.storage.database import MemoryDatabase
 
 
@@ -81,7 +82,7 @@ def create_app(db: MemoryDatabase | None = None, session: FounderControlSession 
     @app.get("/", response_class=HTMLResponse)
     def home():
         nonce = founder_session.issue_nonce()
-        response = HTMLResponse(render_human_control_page(nonce))
+        response = HTMLResponse(render_human_control_page_v3(nonce))
         response.set_cookie(COOKIE_NAME, founder_session.token(), httponly=True, samesite="strict", secure=False, max_age=SESSION_MAX_SECONDS, path="/")
         return response
 
@@ -97,12 +98,24 @@ def create_app(db: MemoryDatabase | None = None, session: FounderControlSession 
     def preview(project: str, goal: str, mode: str = "auto"):
         return control.task_preview(project, goal, mode)
 
+    @app.get("/api/maintainer/execution")
+    def execution(project: str, mode: str = "auto"):
+        try:
+            return control.execution_configuration(project, mode)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.get("/api/maintainer/context")
     def context(project: str, profile: str = "coding_implementation"):
         return {"profile": profile, "markdown": control.portable_markdown(project, profile), "canonical_context": control.portable_handoff(project, profile)["canonical_context"]}
 
-    @app.get("/api/maintainer/handoff")
-    def handoff(project: str, profile: str = "coding_implementation", destination: str = "manual"):
+    @app.post("/api/maintainer/handoff")
+    async def handoff(request: Request):
+        founder_session.verify(request)
+        payload = await request.json()
+        project = str(payload.get("project", ""))
+        profile = str(payload.get("profile", "coding_implementation"))
+        destination = str(payload.get("destination", "manual"))
         prepared = control.prepare_handoff(project, profile, destination)
         return {**prepared, "markdown": control.portable_markdown(project, profile)}
 
@@ -136,7 +149,10 @@ def create_app(db: MemoryDatabase | None = None, session: FounderControlSession 
     async def claim(request: Request):
         founder_session.verify(request)
         payload = await request.json()
-        return control.import_external_claim(str(payload.get("project", "")), str(payload.get("result", "")), str(payload.get("evidence", "")), str(payload.get("notes", "")), str(payload.get("task_id", "")) or None, str(payload.get("source", "")))
+        try:
+            return control.import_external_claim(str(payload.get("project", "")), str(payload.get("result", "")), str(payload.get("evidence", "")), str(payload.get("notes", "")), str(payload.get("task_id", "")) or None, str(payload.get("source", "")))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/maintainer/control")
     async def task_control(request: Request):
@@ -153,9 +169,7 @@ def create_app(db: MemoryDatabase | None = None, session: FounderControlSession 
     async def reconcile(request: Request):
         founder_session.verify(request)
         payload = await request.json()
-        if not payload.get("confirmed"):
-            return {"recorded": False, "cancelled": True}
-        return control.maintainer.reconcile(str(payload.get("project", "")), confirm=True)
+        return control.confirm_reconciliation(str(payload.get("project", "")), bool(payload.get("confirmed")))
 
     @app.post("/api/maintainer/discovery-roots")
     async def discovery_roots(request: Request):

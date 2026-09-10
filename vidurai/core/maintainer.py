@@ -690,8 +690,17 @@ class MaintainerService:
         restore_existing = any(term in normalized_goal for term in ("restore", "existing", "fix", "regression"))
         mandatory_strict = bool(content.get("mandatory_execution_mode") == "strict" or content.get("mandatory_safety_gates"))
         unknown_direction = any(term in normalized_goal for term in ("which direction", "choose architecture", "decide architecture", "what should we build"))
+        # Classify the proposed task, not the project's whole domain.  A
+        # non-sacred copy-only correction must not inherit scripture-content
+        # governance merely because its project contains sacred material.
+        copy_only_ui = (
+            any(term in normalized_goal for term in ("typo", "label", "copy", "wording"))
+            and any(term in normalized_goal for term in ("ui", "screen", "button", "label"))
+            and any(term in normalized_goal for term in ("no behavior", "without changing any behavior", "non-sacred"))
+        )
+        substantive_editorial = bool(editorial) and not copy_only_ui
 
-        if mandatory_strict or editorial:
+        if mandatory_strict or substantive_editorial:
             recommendation, reason = "strict", "The project contract requires content/editorial authority before changing this category of work."
         elif mode != "auto":
             recommendation, reason = mode, "Founder-selected execution mode override."
@@ -700,9 +709,9 @@ class MaintainerService:
         else:
             recommendation, reason = "lean", "The task is bounded and does not carry a recorded operational or content-risk trigger."
 
-        research_required = bool(editorial and not restore_existing) or unknown_direction
+        research_required = bool(substantive_editorial and not restore_existing) or unknown_direction
         review_required = recommendation in {"guarded", "strict"}
-        human_required = unknown_direction or (bool(editorial) and not restore_existing)
+        human_required = unknown_direction or (bool(substantive_editorial) and not restore_existing)
         capabilities = ["implementation"]
         if research_required:
             capabilities.insert(0, "research")

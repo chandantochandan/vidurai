@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 from vidurai.daemon.capsules.contract_service import ContractService
 from vidurai.daemon.capsules.contracts import ContractType
 from vidurai.daemon.human_control import HumanControlService, render_human_control_page
+from vidurai.daemon.human_control_ui import render_human_control_page_v3
+from vidurai.launcher import MARKER, install_user_launcher
 from vidurai.daemon.orchestration import OrchestrationService
 from vidurai.human_control_server import FounderControlSession, create_app
 from vidurai.storage.database import MemoryDatabase
@@ -154,6 +156,20 @@ def test_normal_page_hides_plumbing_and_loopback_app_protects_posts(tmp_path):
     assert "access-control-allow-origin" not in home.headers
 
 
+def test_prepared_handoff_is_a_csrf_protected_explicit_action(tmp_path):
+    _, control = _control(tmp_path)
+    control.start_work("alpha", "A bounded task.", "lean", {}, confirmed=True)
+    session = FounderControlSession(tmp_path / "founder-control.token")
+    client = TestClient(create_app(session=session, control_service=control))
+    home = client.get("/")
+    nonce = re.search(r"founder-csrf' content='([^']+)'", home.text).group(1)
+    assert client.get("/api/maintainer/handoff?project=alpha").status_code == 405
+    response = client.post("/api/maintainer/handoff", headers={"X-Founder-CSRF": nonce, "Origin": "http://127.0.0.1:7788"}, json={"project": "alpha", "profile": "coding_implementation", "destination": "manual"})
+    assert response.status_code == 200
+    assert response.json()["worker_launched"] is False
+    assert any(item["kind"] == "HANDOFF" for item in control.activity("alpha"))
+
+
 def test_later_governed_task_suppresses_stale_no_task_prose_and_is_prominent(tmp_path):
     db, control = _control(tmp_path)
     OrchestrationService(db).promote_state(
@@ -228,3 +244,70 @@ def test_human_page_keeps_raw_json_in_advanced_evidence_only(tmp_path):
     assert page.index("Advanced / Evidence / JSON") < page.index("JSON.stringify(d.advanced_evidence")
     assert "Current task" in page and "Start a different task" in page
     assert "No worker launched" in page and "Activate task" in page
+
+
+def test_current_task_execution_is_dedicated_and_copy_only_ui_is_lean(tmp_path):
+    _, control = _control(tmp_path)
+    goal = "Fix a typo in a non-sacred UI label without changing any behavior."
+    control.start_work("alpha", goal, "lean", {}, confirmed=True)
+    configuration = control.execution_configuration("alpha")
+    assert configuration["task"] == goal
+    assert configuration["recommendation"]["recommended_execution"] == "LEAN"
+    assert configuration["recommendation"]["research_needed"] is False
+    assert configuration["recommendation"]["review_needed"] is False
+    page = render_human_control_page_v3("nonce")
+    assert "Configure execution" in page
+    assert "Preview execution" in page
+    assert "Prepare external handoff" in page
+    assert "Launch connected worker" not in page
+
+
+def test_claim_is_visible_unaccepted_and_reconciliation_is_working_evidence(tmp_path):
+    _, control = _control(tmp_path)
+    control.start_work("alpha", "A bounded current task.", "lean", {}, confirmed=True)
+    claim = control.import_external_claim("alpha", "Worker completed a check.", source="External provider")
+    assert claim["status"] == "UNACCEPTED"
+    detail = control.project_detail("alpha")
+    assert detail["ai_claims"][0]["status"] == "UNACCEPTED"
+    before = detail["where_are_we"]["accepted_truth"]
+    result = control.confirm_reconciliation("alpha", confirmed=True)
+    assert result["accepted_truth_changed"] is False
+    assert control.project_detail("alpha")["where_are_we"]["accepted_truth"] == before
+    assert any(item["kind"] == "RECONCILIATION" for item in control.activity("alpha"))
+
+
+def test_context_is_self_contained_and_excludes_environment_directories(tmp_path):
+    _, control = _control(tmp_path)
+    control.start_work("alpha", "Reader UI language labels.", "lean", {}, confirmed=True)
+    root = tmp_path / "alpha"
+    (root / ".venv").mkdir()
+    (root / ".venv" / "ReaderLabel.py").write_text("excluded\n")
+    (root / "ReaderLabel.py").write_text("included\n")
+    markdown = control.portable_markdown("alpha", "coding_implementation")
+    assert "ReaderLabel.py" in markdown
+    assert ".venv/ReaderLabel.py" not in markdown
+    assert "## Do not reopen" in markdown
+    assert "## Do not change" in markdown
+    assert "## Not authorized" in markdown
+
+
+def test_launcher_install_is_idempotent_and_uses_explicit_runtime(tmp_path):
+    first = install_user_launcher("/runtime/python", home=tmp_path)
+    second = install_user_launcher("/runtime/python", home=tmp_path)
+    launcher = Path(first["launcher"])
+    assert launcher.read_text() == '#!/bin/zsh\nexec "/runtime/python" -m vidurai.cli "$@"\n'
+    profile = Path(second["profile"]).read_text()
+    assert profile.count(MARKER) == 1
+
+
+def test_onboarding_confirm_creates_only_the_fixture_project_and_preview_stays_read_only(tmp_path):
+    db = MemoryDatabase(db_path=tmp_path / "onboarding.db")
+    root = tmp_path / "fixture"
+    _git_repository(root)
+    control = HumanControlService(db, preferences_path=tmp_path / "preferences.json")
+    assert not control.maintainer.projects()
+    control.onboarding_preview(str(root))
+    assert not control.maintainer.projects()
+    result = control.confirm_onboarding(str(root), "fixture", "Fixture", confirmed=True)
+    assert result["onboarded"] is True
+    assert [item["identity"]["scope"] for item in control.maintainer.projects()] == ["fixture"]
