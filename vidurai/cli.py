@@ -131,6 +131,12 @@ def install_launcher():
     click.echo(f"Added an idempotent PATH entry to {result['profile']}")
 
 
+@cli.command("runtime-identity")
+def runtime_identity():
+    """Print the loaded CLI module path for launcher/runtime verification."""
+    click.echo(str(Path(__file__).resolve()))
+
+
 # ============================================================================
 # Phase 7.1: Daemon Process Management (start/stop/status)
 # ============================================================================

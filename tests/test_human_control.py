@@ -5,6 +5,7 @@ import stat
 import subprocess
 from pathlib import Path
 
+from click.testing import CliRunner
 from fastapi.testclient import TestClient
 
 from vidurai.daemon.capsules.contract_service import ContractService
@@ -14,6 +15,7 @@ from vidurai.daemon.human_control_ui import render_human_control_page_v3
 from vidurai.launcher import MARKER, install_user_launcher
 from vidurai.daemon.orchestration import OrchestrationService
 from vidurai.human_control_server import FounderControlSession, create_app
+from vidurai.cli import cli
 from vidurai.storage.database import MemoryDatabase
 
 
@@ -301,6 +303,12 @@ def test_launcher_install_is_idempotent_and_uses_explicit_runtime(tmp_path):
     assert launcher.read_text() == f'#!/bin/zsh\nexec "{runtime}" "$@"\n'
     profile = Path(second["profile"]).read_text()
     assert profile.count(MARKER) == 1
+
+
+def test_runtime_identity_diagnostic_reports_the_loaded_cli_module():
+    result = CliRunner().invoke(cli, ["runtime-identity"])
+    assert result.exit_code == 0
+    assert result.output.strip().endswith("vidurai/cli.py")
 
 
 def test_onboarding_confirm_creates_only_the_fixture_project_and_preview_stays_read_only(tmp_path):
