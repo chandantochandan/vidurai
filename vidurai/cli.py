@@ -126,7 +126,7 @@ def cli():
 def install_launcher():
     """Install the personal ``vidurai`` command for new ordinary zsh shells."""
     from vidurai.launcher import install_user_launcher
-    result = install_user_launcher(sys.executable)
+    result = install_user_launcher()
     click.echo(f"Installed {result['launcher']}")
     click.echo(f"Added an idempotent PATH entry to {result['profile']}")
 

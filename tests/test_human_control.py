@@ -292,10 +292,13 @@ def test_context_is_self_contained_and_excludes_environment_directories(tmp_path
 
 
 def test_launcher_install_is_idempotent_and_uses_explicit_runtime(tmp_path):
-    first = install_user_launcher("/runtime/python", home=tmp_path)
-    second = install_user_launcher("/runtime/python", home=tmp_path)
+    runtime = tmp_path / ".local" / "share" / "vidurai" / "runtime" / "bin" / "vidurai"
+    runtime.parent.mkdir(parents=True)
+    runtime.write_text("#!/bin/zsh\n")
+    first = install_user_launcher(runtime, home=tmp_path)
+    second = install_user_launcher(runtime, home=tmp_path)
     launcher = Path(first["launcher"])
-    assert launcher.read_text() == '#!/bin/zsh\nexec "/runtime/python" -m vidurai.cli "$@"\n'
+    assert launcher.read_text() == f'#!/bin/zsh\nexec "{runtime}" "$@"\n'
     profile = Path(second["profile"]).read_text()
     assert profile.count(MARKER) == 1
 
