@@ -2,6 +2,8 @@
 import hashlib
 import json
 import uuid
+import unicodedata
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -15,6 +17,17 @@ def semantic_hash(value: Dict[str, Any]) -> str:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _identity_key(value: object) -> str:
+    decomposed = unicodedata.normalize("NFKD", str(value).casefold())
+    compact = "".join(ch for ch in decomposed if ch.isalnum())
+    # Transliteration variants commonly represent a long vowel either with a
+    # macron or doubled ASCII vowel (Ṛtavāṇī / ritavaani).
+    compact = re.sub(r"([aeiou])\1+", r"\1", compact)
+    # Sanskrit Ṛ commonly corresponds to the ASCII "ri" spelling used by
+    # the recorded canonical scope.
+    return "ri" + compact[1:] if compact.startswith("rtav") else compact
 
 
 class OrchestrationService:
@@ -32,25 +45,42 @@ class OrchestrationService:
             pass
 
     def resolve_scope(self, scope: str) -> str:
-        """Resolve only registered aliases or a contract's explicit canonical path."""
+        """Resolve a maintained project's canonical identity before persistence.
+
+        A display name is a presentation alias, never a separate task namespace.
+        """
+        requested = scope.strip()
+        normalized = _identity_key(requested)
         with self.db.get_connection_for_reading() as conn:
-            row = conn.execute("SELECT project_scope FROM project_scope_aliases WHERE alias = ?", (scope,)).fetchone()
+            row = conn.execute("SELECT project_scope FROM project_scope_aliases WHERE alias = ?", (requested,)).fetchone()
             if row:
                 return row["project_scope"]
-            direct = conn.execute("SELECT 1 FROM operating_contracts WHERE contract_type='project' AND scope=? AND status='active'", (scope,)).fetchone()
+            direct = conn.execute("SELECT 1 FROM operating_contracts WHERE contract_type='project' AND scope=? AND status='active'", (requested,)).fetchone()
             if direct:
-                return scope
-            if scope.startswith("/"):
-                rows = conn.execute("""SELECT oc.scope, cv.content FROM operating_contracts oc
-                    JOIN contract_versions cv ON cv.contract_id=oc.contract_id AND cv.version=oc.current_version
-                    WHERE oc.contract_type='project' AND oc.status='active'""").fetchall()
-                target = str(Path(scope).resolve())
+                return requested
+            rows = conn.execute("""SELECT oc.scope, cv.content FROM operating_contracts oc
+                JOIN contract_versions cv ON cv.contract_id=oc.contract_id AND cv.version=oc.current_version
+                WHERE oc.contract_type='project' AND oc.status='active'""").fetchall()
+            matches = []
+            for candidate in rows:
+                content = json.loads(candidate["content"])
+                names = (candidate["scope"], content.get("project_identity"), content.get("display_name"),
+                         content.get("naming_and_branding", {}).get("public_application_name"),
+                         content.get("naming_and_branding", {}).get("repository_display_name"))
+                if any(normalized == _identity_key(name) for name in names if name):
+                    matches.append(candidate["scope"])
+            if len(set(matches)) == 1:
+                return matches[0]
+            if len(set(matches)) > 1:
+                raise ValueError(f"Project alias '{requested}' is ambiguous; select a maintained project explicitly.")
+            if requested.startswith("/"):
+                target = str(Path(requested).resolve())
                 for candidate in rows:
                     content = json.loads(candidate["content"])
                     canonical = content.get("canonical_repository")
                     if canonical and str(Path(canonical).resolve()) == target:
                         return candidate["scope"]
-        return scope
+        return requested
 
     def register_alias(self, project_scope: str, alias: str, provenance: str) -> None:
         self.db._enqueue("INSERT OR REPLACE INTO project_scope_aliases(alias, project_scope, provenance) VALUES (?, ?, ?)", (alias, project_scope, provenance)).result()
@@ -99,6 +129,26 @@ class OrchestrationService:
         if result: self._observe_live(result["project_scope"], "human_decision", "task approved by " + approved_by, task_id=task_id, details={"decision": "task_approved", "approved_by": approved_by})
         return result
 
+    def cancel_orphan_task(self, task_id: str, canonical_scope: str, canonical_task_id: str, confirmed_by: str) -> Dict[str, Any]:
+        """Preserve an accidental alias-scope task as cancelled audit history.
+
+        This is intentionally not a delete or migration.  The original record
+        remains queryable, but cannot compete with the maintained project's
+        canonical task namespace.
+        """
+        task = self.get_task(task_id)
+        scope = self.resolve_scope(canonical_scope)
+        canonical = self.get_task(canonical_task_id)
+        if not task or not canonical or canonical["project_scope"] != scope:
+            raise ValueError("Canonical task repair targets are invalid.")
+        if task["project_scope"] == scope:
+            raise ValueError("Only a noncanonical alias-scope task may be cancelled as orphaned.")
+        provenance = f"{task['source_provenance']} | cancelled as orphaned display-alias task; canonical={canonical_task_id}; confirmed_by={confirmed_by}"
+        content = {key: task[key] for key in ("project_scope", "title", "objective", "requested_role", "approved_scope", "acceptance_criteria", "constraints", "forbidden_scope")}
+        content["source_provenance"] = provenance
+        self.db._enqueue("UPDATE governed_tasks SET approval_state='cancelled', source_provenance=?, content_hash=? WHERE task_id=?", (provenance, semantic_hash(content), task_id)).result()
+        return self.get_task(task_id) or {}
+
     def get_task(self, task_id: str) -> Optional[Dict[str, Any]]:
         with self.db.get_connection_for_reading() as conn:
             row = conn.execute("SELECT * FROM governed_tasks WHERE task_id=?", (task_id,)).fetchone()
@@ -109,6 +159,27 @@ class OrchestrationService:
         with self.db.get_connection_for_reading() as conn:
             row = conn.execute("SELECT * FROM governed_tasks WHERE project_scope=? AND approval_state='approved' ORDER BY created_at DESC LIMIT 1", (scope,)).fetchone()
         return self._task_row(row) if row else {"status": "no_approved_task"}
+
+    def activate_task(self, project_scope: str, task_id: str, confirmed_by: str) -> Dict[str, Any]:
+        """Make one already-approved task the project's explicit current task.
+
+        This is a governed Human Control activation, not worker dispatch.
+        """
+        if not confirmed_by:
+            raise ValueError("confirmed_by is required")
+        scope = self.resolve_scope(project_scope)
+        task = self.get_task(task_id)
+        if not task or task["project_scope"] != scope:
+            raise ValueError("Task does not belong to the selected maintained project.")
+        if task["approval_state"] != "approved":
+            raise ValueError("Only an approved task can be activated.")
+        current = self.get_current_state(scope) or {}
+        content = {key: value for key, value in current.items() if key not in {"state_id", "project_scope", "state_version", "content_hash", "provenance", "confirmed_by", "created_at", "activated_at"}}
+        content["current_task_id"] = task_id
+        content["current_task_status"] = "active"
+        result = self.promote_state(scope, content, "human_control_task_activation", confirmed_by)
+        self._observe_live(scope, "human_decision", "task activated by " + confirmed_by, task_id=task_id, details={"task_activated": True})
+        return {"task": task, "state": result}
 
     def _task_row(self, row) -> Dict[str, Any]:
         result = dict(row)

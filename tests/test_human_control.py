@@ -54,6 +54,19 @@ def _task_count(db):
         return conn.execute("SELECT COUNT(*) FROM governed_tasks").fetchone()[0]
 
 
+def _vedarth_control(tmp_path):
+    db = MemoryDatabase(db_path=tmp_path / "vedarth.db")
+    root = tmp_path / "vedarth"
+    _git_repository(root)
+    contracts = ContractService(db)
+    contract = contracts.create_contract(
+        ContractType.PROJECT, "Vedarth", "ritavaani",
+        {"project_identity": "ritavaani", "display_name": "Vedarth", "canonical_repository": str(root), "mission": "Vedarth mission", "frozen_decisions": ["Preserve accepted direction"]}, "test",
+    )
+    assert contracts.activate_contract(contract.contract_id)
+    return db, HumanControlService(db, preferences_path=tmp_path / "preferences.json")
+
+
 def test_information_and_preview_actions_cannot_start_work(tmp_path):
     db, control = _control(tmp_path)
     before = _task_count(db)
@@ -309,6 +322,85 @@ def test_runtime_identity_diagnostic_reports_the_loaded_cli_module():
     result = CliRunner().invoke(cli, ["runtime-identity"])
     assert result.exit_code == 0
     assert result.output.strip().endswith("vidurai/cli.py")
+
+
+def test_display_aliases_resolve_before_task_persistence_and_no_orphan_namespace(tmp_path):
+    db, control = _vedarth_control(tmp_path)
+    orch = OrchestrationService(db)
+    assert orch.resolve_scope("Vedarth") == "ritavaani"
+    assert orch.resolve_scope("Ṛtavāṇī") == "ritavaani"
+    task = control.create_draft_task("Vedarth", "VEDARTH-UX-08", "Prepare visual directions.", "research") ["task"]
+    assert task["project_scope"] == "ritavaani"
+    with db.get_connection_for_reading() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM governed_tasks WHERE project_scope='Vedarth'").fetchone()[0] == 0
+
+
+def test_ui_task_flow_projects_execution_context_activity_and_claim_share_one_task(tmp_path):
+    _, control = _vedarth_control(tmp_path)
+    title = "VEDARTH-UX-08 — Visual Identity, Hierarchy and Engagement Correction"
+    draft = control.create_draft_task("Vedarth", title, "Prepare 2–3 visual-direction proposals.", "research", ["Home"], ["Founder review"], ["No code"], ["No corpus changes"])["task"]
+    assert control.approve_task("Ṛtavāṇī", draft["task_id"], confirmed=True)["approved"]
+    before = control.project_detail("Vedarth")
+    assert before["current_work"]["task"] == title
+    activated = control.activate_task("Vedarth", draft["task_id"], "lean", {}, True, "activate-once")
+    assert activated["worker_launched"] is False
+    assert control.activate_task("ritavaani", draft["task_id"], "lean", {}, True, "activate-once")["already_active"]
+    detail = control.project_detail("Vedarth")
+    assert detail["current_work"]["task"] == title
+    assert detail["current_work"]["status"] == "active"
+    execution = control.execution_configuration("Vedarth")
+    assert execution["task"] == title
+    assert control.default_profile("Vedarth") == "general_chat_research"
+    context = control.portable_markdown("Vedarth", "general_chat_research")
+    assert title in context and "Prepare 2–3 visual-direction proposals." in context
+    control.import_external_claim("Vedarth", "Fixture evidence", source="Fixture", request_id="claim-once")
+    control.import_external_claim("ritavaani", "Fixture evidence", source="Fixture", request_id="claim-once")
+    assert len(control.external_claims("Vedarth")) == 1
+    activity = control.activity("Vedarth")
+    assert sum(item["summary"] == "Execution configured" for item in activity) == 1
+
+
+def test_ui_contains_task_flow_dark_theme_and_no_hardcoded_project_fallback():
+    page = render_human_control_page_v3("nonce")
+    for phrase in ("Create governed task", "Create draft", "Approve", "Activate task", "dark", "system", "localStorage", "Configure execution"):
+        assert phrase in page
+    assert "iKhalsa" not in page
+
+
+def test_orphan_alias_task_is_cancelled_but_preserved_from_canonical_task_namespace(tmp_path):
+    db, control = _vedarth_control(tmp_path)
+    orch = OrchestrationService(db)
+    canonical = control.create_draft_task("Vedarth", "Canonical", "Research", "research")["task"]
+    orch.approve_task(canonical["task_id"], "founder")
+    orphan = orch.create_task("Vedarth", "Orphan", "Wrong namespace", "research", [], [], [], [], "accidental alias")
+    # Simulate the historical pre-fix direct persistence that bypassed scope resolution.
+    db._enqueue("UPDATE governed_tasks SET project_scope='Vedarth' WHERE task_id=?", (orphan["task_id"],)).result()
+    orch.approve_task(orphan["task_id"], "founder")
+    repaired = orch.cancel_orphan_task(orphan["task_id"], "ritavaani", canonical["task_id"], "founder")
+    assert repaired["approval_state"] == "cancelled"
+    assert "orphaned display-alias task" in repaired["source_provenance"]
+    assert control.project_detail("Vedarth")["current_work"]["task"] == "Canonical"
+
+
+def test_csrf_ui_api_draft_approve_activate_flow_keeps_selected_alias(tmp_path):
+    _, control = _vedarth_control(tmp_path)
+    session = FounderControlSession(tmp_path / "founder-control.token")
+    client = TestClient(create_app(session=session, control_service=control))
+    home = client.get("/")
+    nonce = re.search(r"founder-csrf' content='([^']+)'", home.text).group(1)
+    headers = {"X-Founder-CSRF": nonce, "Origin": "http://127.0.0.1:7788"}
+    draft = client.post("/api/maintainer/tasks", headers=headers, json={"project": "Vedarth", "title": "UI-only fixture", "objective": "Research fixture", "requested_role": "research"})
+    assert draft.status_code == 200
+    task = draft.json()["task"]
+    approved = client.post("/api/maintainer/tasks/approve", headers=headers, json={"project": "Vedarth", "task_id": task["task_id"], "confirmed": True})
+    assert approved.json()["status"] == "APPROVED — NOT STARTED"
+    active = client.post("/api/maintainer/tasks/activate", headers=headers, json={"project": "Vedarth", "task_id": task["task_id"], "mode": "lean", "confirmed": True, "request_id": "ui-activate"})
+    assert active.status_code == 200 and active.json()["task_title"] == "UI-only fixture"
+    detail = client.get("/api/maintainer/project?project=Vedarth").json()
+    assert detail["project"] == "Vedarth"
+    assert detail["current_work"]["task"] == "UI-only fixture"
+    context = client.get("/api/maintainer/context?project=Vedarth").json()
+    assert context["profile"] == "general_chat_research"
 
 
 def test_onboarding_confirm_creates_only_the_fixture_project_and_preview_stays_read_only(tmp_path):

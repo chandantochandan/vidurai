@@ -279,6 +279,8 @@ class HumanControlService:
             "project": snapshot["identity"]["name"],
             "where_are_we": {"accepted_truth": self._current_truth(snapshot), "phase": current["phase"], "mission": snapshot["identity"]["mission"]},
             "current_work": {"task": task["title"] if task else None, "status": current["task_status"].replace("_", " "), "execution": self.execution_selection(snapshot["identity"]["scope"], task["task_id"] if task else None)},
+            "task": task,
+            "draft_tasks": [item for item in self.maintainer._tasks(snapshot["identity"]["scope"]) if item["approval_state"] == "draft"],
             "what_changed": {"repository_evidence": self._public_repository(snapshot["repository_evidence"]), "recent_accepted_work": current["recent_accepted_work"], "untracked_work": bool(snapshot["repository_evidence"].get("activity_detected"))},
             "activity": self.activity(project),
             "what_needs_me": [item["summary"] for item in snapshot["human_attention"]],
@@ -316,7 +318,8 @@ class HumanControlService:
         result = []
         for row in rows:
             metadata = json.loads(row["metadata"])
-            result.append({"kind": metadata.get("kind", row["source_type"]), "summary": metadata.get("summary", "External AI claim attached" if row["source_type"] == "external_ai_claim" else row["source_type"].replace("_", " ").title()), "source": metadata.get("source") or row["source_id"], "status": metadata.get("status", "UNACCEPTED" if row["source_type"] == "external_ai_claim" else row["status"]), "timestamp": row["observed_at"], "details": metadata})
+            labels = {"execution_selection": "Execution configured", "repository_working_baseline": "Working baseline confirmed", "external_ai_claim": "External AI claim attached"}
+            result.append({"kind": metadata.get("kind", row["source_type"]), "summary": metadata.get("summary", labels.get(row["source_type"], row["source_type"].replace("_", " ").title())), "source": metadata.get("source") or row["source_id"], "status": metadata.get("status", "UNACCEPTED" if row["source_type"] == "external_ai_claim" else row["status"]), "timestamp": row["observed_at"], "details": metadata})
         return result
 
     def external_claims(self, project: str) -> List[Dict[str, Any]]:
@@ -343,6 +346,36 @@ class HumanControlService:
             "can_start": not intake["human_decision_required_now"],
         }
 
+    def default_profile(self, project: str) -> str:
+        task = self.maintainer.snapshot(project)["current_state"]["task"]
+        if task and str(task.get("requested_role", "")).casefold() in {"research", "research_narrative", "design_research"}:
+            return "general_chat_research"
+        return "coding_implementation"
+
+    def create_draft_task(self, project: str, title: str, objective: str, requested_role: str,
+                          approved_scope: Optional[List[str]] = None, acceptance_criteria: Optional[List[str]] = None,
+                          constraints: Optional[List[str]] = None, forbidden_scope: Optional[List[str]] = None) -> Dict[str, Any]:
+        snapshot = self.maintainer.snapshot(project)
+        if not title.strip() or not objective.strip():
+            raise ValueError("Task title and objective are required.")
+        role = requested_role.strip() or "implementation_executor"
+        task = self.maintainer.orchestration.create_task(
+            snapshot["identity"]["scope"], title.strip(), objective.strip(), role,
+            approved_scope or [], acceptance_criteria or [], constraints or [], forbidden_scope or [],
+            "founder human-control draft",
+        )
+        return {"task": task, "status": "DRAFT", "project": snapshot["identity"]["name"]}
+
+    def approve_task(self, project: str, task_id: str, confirmed: bool) -> Dict[str, Any]:
+        if not confirmed:
+            return {"approved": False, "cancelled": True}
+        snapshot = self.maintainer.snapshot(project)
+        task = self.maintainer.orchestration.get_task(task_id)
+        if not task or task["project_scope"] != snapshot["identity"]["scope"]:
+            raise ValueError("Task does not belong to the selected project.")
+        approved = self.maintainer.orchestration.approve_task(task_id, "founder")
+        return {"approved": approved["approval_state"] == "approved", "task": approved, "status": "APPROVED — NOT STARTED"}
+
     def execution_configuration(self, project: str, mode: str = "auto") -> Dict[str, Any]:
         snapshot = self.maintainer.snapshot(project)
         task = snapshot["current_state"]["task"]
@@ -356,12 +389,17 @@ class HumanControlService:
         preview = self.task_preview(project, goal, mode)
         return {"confirmation_required": True, "preview": preview, "mode": mode.upper(), "providers": providers or {}, "workers": self.workers(), "will_launch_worker": False}
 
-    def _record_execution_selection(self, scope: str, task_id: str, mode: str, providers: Dict[str, str]) -> Dict[str, Any]:
+    def _record_execution_selection(self, scope: str, task_id: str, mode: str, providers: Dict[str, str], request_id: Optional[str] = None) -> Dict[str, Any]:
         content = {"execution_mode": mode.upper(), "providers": providers, "provider_neutral": True}
+        if request_id:
+            with self.db.get_connection_for_reading() as conn:
+                prior = conn.execute("SELECT metadata FROM work_evidence_links WHERE project_scope=? AND task_id=? AND source_type='execution_selection' AND source_id=?", (scope, task_id, request_id)).fetchone()
+            if prior:
+                return json.loads(prior["metadata"])
         self.db._enqueue(
             """INSERT INTO work_evidence_links(link_id, project_scope, task_id, session_id, source_type, source_id, metadata, material_change, status, provenance)
                VALUES (?, ?, ?, NULL, 'execution_selection', ?, ?, 0, 'linked', 'founder human-control selection')""",
-            (str(uuid.uuid4()), scope, task_id, mode.lower(), json.dumps(content, sort_keys=True)),
+            (str(uuid.uuid4()), scope, task_id, request_id or mode.lower(), json.dumps(content, sort_keys=True)),
         ).result()
         return content
 
@@ -377,7 +415,21 @@ class HumanControlService:
             ).fetchone()
         return json.loads(row["metadata"]) if row else None
 
-    def start_work(self, project: str, goal: str, mode: str, providers: Optional[Dict[str, str]], confirmed: bool) -> Dict[str, Any]:
+    def activate_task(self, project: str, task_id: str, mode: str, providers: Optional[Dict[str, str]], confirmed: bool, request_id: Optional[str] = None) -> Dict[str, Any]:
+        if not confirmed:
+            return {"started": False, "cancelled": True, "worker_launched": False}
+        normalized_mode = mode.lower()
+        if normalized_mode not in HUMAN_EXECUTION_MODES:
+            raise ValueError("Unsupported execution mode.")
+        snapshot = self.maintainer.snapshot(project)
+        scope = snapshot["identity"]["scope"]
+        active = self.maintainer.orchestration.get_current_state(scope) or {}
+        already_active = active.get("current_task_id") == task_id
+        result = self.maintainer.orchestration.activate_task(scope, task_id, "founder")
+        selection = self._record_execution_selection(scope, task_id, normalized_mode, providers or {}, request_id) if not already_active or request_id else self.execution_selection(scope, task_id)
+        return {"started": True, "already_active": already_active, "task_title": result["task"]["title"], "execution": selection, "worker_launched": False}
+
+    def start_work(self, project: str, goal: str, mode: str, providers: Optional[Dict[str, str]], confirmed: bool, request_id: Optional[str] = None) -> Dict[str, Any]:
         """The only task-activation mutation.  It never launches a worker."""
         if not confirmed:
             return {"started": False, "cancelled": True, "worker_launched": False}
@@ -390,9 +442,12 @@ class HumanControlService:
         if current and current["objective"] == goal:
             task = current
         else:
-            task = self.maintainer.start_task(project, goal, effective_mode)["task"]
-        selection = self._record_execution_selection(snapshot["identity"]["scope"], task["task_id"], normalized_mode, providers or {})
-        return {"started": True, "task_title": task["title"], "execution": selection, "worker_launched": False}
+            matching = [item for item in self.maintainer._tasks(snapshot["identity"]["scope"]) if item["objective"] == goal and item["approval_state"] == "approved"]
+            task = max(matching, key=lambda item: (item.get("created_at") or "", item["task_id"])) if matching else self.maintainer.start_task(project, goal, effective_mode)["task"]
+        # Compatibility path for the older single-action API: each explicit
+        # invocation is a separate execution preference selection. The UI uses
+        # the task-id endpoint with its own idempotency key.
+        return self.activate_task(project, task["task_id"], normalized_mode, providers, confirmed=True, request_id=request_id or str(uuid.uuid4()))
 
     def portable_handoff(self, project: str, profile: str) -> Dict[str, Any]:
         return {"profile": profile, "canonical_context": self.canonical_context(project), "derived_context": self._profile_content(project, profile), "provider_neutral": True}
@@ -447,15 +502,21 @@ class HumanControlService:
                 lines.append("- No project-specific rule recorded.")
         return "\n".join(lines) + "\n"
 
-    def prepare_handoff(self, project: str, profile: str = "coding_implementation", destination: str = "manual") -> Dict[str, Any]:
+    def prepare_handoff(self, project: str, profile: str = "coding_implementation", destination: str = "manual", request_id: Optional[str] = None) -> Dict[str, Any]:
         """Prepare, but do not dispatch, a current provider-neutral handoff."""
         package = self.portable_handoff(project, profile)
         snapshot = self.maintainer.snapshot(project)
         task = snapshot["current_state"]["task"]
-        self._record_activity(snapshot["identity"]["scope"], task["task_id"] if task else None, "HANDOFF", "Portable handoff prepared", {"destination": destination, "profile": profile})
+        if request_id:
+            with self.db.get_connection_for_reading() as conn:
+                seen = conn.execute("SELECT 1 FROM work_evidence_links WHERE project_scope=? AND source_type='human_control_activity' AND source_id=?", (snapshot["identity"]["scope"], request_id)).fetchone()
+            if not seen:
+                self._record_activity(snapshot["identity"]["scope"], task["task_id"] if task else None, "HANDOFF", "Portable handoff prepared", {"destination": destination, "profile": profile, "request_id": request_id})
+        else:
+            self._record_activity(snapshot["identity"]["scope"], task["task_id"] if task else None, "HANDOFF", "Portable handoff prepared", {"destination": destination, "profile": profile})
         return {"prepared": True, "worker_launched": False, "destination": destination, "destination_effect": "Destination labels package metadata only; they do not activate work or launch a worker.", "what_will_be_sent": ["Current governed task", "Capability-specific provider-neutral context", "Relevant repository evidence"], "what_will_not_happen": ["No task activation", "No worker launch", "No founder decision or accepted-truth change"], "package": package, "choices": self.workers()}
 
-    def import_external_claim(self, project: str, result: str, evidence: str = "", notes: str = "", task_id: Optional[str] = None, source: str = "") -> Dict[str, Any]:
+    def import_external_claim(self, project: str, result: str, evidence: str = "", notes: str = "", task_id: Optional[str] = None, source: str = "", request_id: Optional[str] = None) -> Dict[str, Any]:
         """Keep imported AI output as evidence/claim, never accepted project truth."""
         snapshot = self.maintainer.snapshot(project)
         task = snapshot["current_state"]["task"]
@@ -465,10 +526,15 @@ class HumanControlService:
             raise ValueError("Claim target does not match this project's current task.")
         if not result.strip():
             raise ValueError("Describe the external result before attaching a claim.")
+        if request_id:
+            with self.db.get_connection_for_reading() as conn:
+                prior = conn.execute("SELECT 1 FROM work_evidence_links WHERE project_scope=? AND task_id=? AND source_type='external_ai_claim' AND source_id=?", (snapshot["identity"]["scope"], task["task_id"], request_id)).fetchone()
+            if prior:
+                return {"imported": True, "accepted": False, "status": "UNACCEPTED", "target": {"project": snapshot["identity"]["name"], "task": task["title"]}, "message": "Claim already attached as unaccepted evidence."}
         self.db._enqueue(
             """INSERT INTO work_evidence_links(link_id, project_scope, task_id, session_id, source_type, source_id, metadata, material_change, status, provenance)
                VALUES (?, ?, ?, NULL, 'external_ai_claim', ?, ?, 0, 'linked', 'human imported external result')""",
-            (str(uuid.uuid4()), snapshot["identity"]["scope"], task["task_id"], source.strip() or "external", json.dumps({"kind": "external_ai_claim", "result": result, "evidence": evidence, "notes": notes, "source": source.strip() or "External", "target": {"project": snapshot["identity"]["name"], "task": task["title"]}, "status": "UNACCEPTED"}, sort_keys=True)),
+            (str(uuid.uuid4()), snapshot["identity"]["scope"], task["task_id"], request_id or source.strip() or "external", json.dumps({"kind": "external_ai_claim", "result": result, "evidence": evidence, "notes": notes, "source": source.strip() or "External", "target": {"project": snapshot["identity"]["name"], "task": task["title"]}, "status": "UNACCEPTED"}, sort_keys=True)),
         ).result()
         return {"imported": True, "accepted": False, "status": "UNACCEPTED", "target": {"project": snapshot["identity"]["name"], "task": task["title"]}, "message": "Claim attached as unaccepted evidence."}
 

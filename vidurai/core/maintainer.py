@@ -497,10 +497,16 @@ class MaintainerService:
         return provenance.get("kind") == "maintainer_task_activation"
 
     def _current_task(self, scope: str) -> Optional[Dict[str, Any]]:
+        current_state = self.orchestration.get_current_state(scope) or {}
+        marked_task_id = current_state.get("current_task_id")
+        if isinstance(marked_task_id, str):
+            marked = self.orchestration.get_task(marked_task_id)
+            if marked and marked["project_scope"] == scope and marked["approval_state"] == "approved":
+                return {**marked, "maintainer_state": {**self._task_state(scope, marked), "status": "active"}}
         candidates: List[Dict[str, Any]] = []
         for task in self._tasks(scope):
             state = self._task_state(scope, task)
-            if state["status"] not in {"completed", "resolved", "draft", "rejected"}:
+            if task.get("title", "").strip() and state["status"] not in {"completed", "resolved", "draft", "rejected", "superseded", "orphaned"}:
                 candidates.append({**task, "maintainer_state": state})
         if not candidates:
             return None
@@ -518,6 +524,12 @@ class MaintainerService:
             "active": 4,
             "approved_not_started": 5,
         }
+        # Without an explicit activation marker, newest approved work is the
+        # founder-visible task to approve or activate; stale sessions cannot
+        # steal the projection.
+        approved = [task for task in candidates if task["approval_state"] == "approved"]
+        if approved:
+            return max(approved, key=lambda task: (task.get("created_at") or "", task["task_id"]))
         return min(candidates, key=lambda task: priority.get(task["maintainer_state"]["status"], 9))
 
     def _recent_activity(self, scope: str, task_id: Optional[str] = None) -> List[Dict[str, Any]]:

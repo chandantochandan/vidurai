@@ -106,7 +106,8 @@ def create_app(db: MemoryDatabase | None = None, session: FounderControlSession 
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/maintainer/context")
-    def context(project: str, profile: str = "coding_implementation"):
+    def context(project: str, profile: str | None = None):
+        profile = profile or control.default_profile(project)
         return {"profile": profile, "markdown": control.portable_markdown(project, profile), "canonical_context": control.portable_handoff(project, profile)["canonical_context"]}
 
     @app.post("/api/maintainer/handoff")
@@ -116,7 +117,7 @@ def create_app(db: MemoryDatabase | None = None, session: FounderControlSession 
         project = str(payload.get("project", ""))
         profile = str(payload.get("profile", "coding_implementation"))
         destination = str(payload.get("destination", "manual"))
-        prepared = control.prepare_handoff(project, profile, destination)
+        prepared = control.prepare_handoff(project, profile, destination, str(payload.get("request_id", "")) or None)
         return {**prepared, "markdown": control.portable_markdown(project, profile)}
 
     @app.get("/api/maintainer/discovery")
@@ -143,14 +144,41 @@ def create_app(db: MemoryDatabase | None = None, session: FounderControlSession 
     async def start(request: Request):
         founder_session.verify(request)
         payload = await request.json()
-        return control.start_work(str(payload.get("project", "")), str(payload.get("goal", "")), str(payload.get("mode", "auto")), payload.get("providers") if isinstance(payload.get("providers"), dict) else {}, bool(payload.get("confirmed")))
+        return control.start_work(str(payload.get("project", "")), str(payload.get("goal", "")), str(payload.get("mode", "auto")), payload.get("providers") if isinstance(payload.get("providers"), dict) else {}, bool(payload.get("confirmed")), str(payload.get("request_id", "")) or None)
+
+    @app.post("/api/maintainer/tasks")
+    async def create_task(request: Request):
+        founder_session.verify(request)
+        payload = await request.json()
+        try:
+            return control.create_draft_task(str(payload.get("project", "")), str(payload.get("title", "")), str(payload.get("objective", "")), str(payload.get("requested_role", "implementation_executor")), payload.get("approved_scope") if isinstance(payload.get("approved_scope"), list) else [], payload.get("acceptance_criteria") if isinstance(payload.get("acceptance_criteria"), list) else [], payload.get("constraints") if isinstance(payload.get("constraints"), list) else [], payload.get("forbidden_scope") if isinstance(payload.get("forbidden_scope"), list) else [])
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/maintainer/tasks/approve")
+    async def approve_task(request: Request):
+        founder_session.verify(request)
+        payload = await request.json()
+        try:
+            return control.approve_task(str(payload.get("project", "")), str(payload.get("task_id", "")), bool(payload.get("confirmed")))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/maintainer/tasks/activate")
+    async def activate_task(request: Request):
+        founder_session.verify(request)
+        payload = await request.json()
+        try:
+            return control.activate_task(str(payload.get("project", "")), str(payload.get("task_id", "")), str(payload.get("mode", "auto")), payload.get("providers") if isinstance(payload.get("providers"), dict) else {}, bool(payload.get("confirmed")), str(payload.get("request_id", "")) or None)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/maintainer/claim")
     async def claim(request: Request):
         founder_session.verify(request)
         payload = await request.json()
         try:
-            return control.import_external_claim(str(payload.get("project", "")), str(payload.get("result", "")), str(payload.get("evidence", "")), str(payload.get("notes", "")), str(payload.get("task_id", "")) or None, str(payload.get("source", "")))
+            return control.import_external_claim(str(payload.get("project", "")), str(payload.get("result", "")), str(payload.get("evidence", "")), str(payload.get("notes", "")), str(payload.get("task_id", "")) or None, str(payload.get("source", "")), str(payload.get("request_id", "")) or None)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
