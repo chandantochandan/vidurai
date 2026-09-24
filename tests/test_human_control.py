@@ -360,6 +360,15 @@ def test_ui_task_flow_projects_execution_context_activity_and_claim_share_one_ta
     assert sum(item["summary"] == "Execution configured" for item in activity) == 1
 
 
+def test_prepared_handoff_is_idempotent_per_explicit_request_id(tmp_path):
+    _, control = _vedarth_control(tmp_path)
+    task = control.create_draft_task("Vedarth", "Research", "Prepare directions.", "research")["task"]
+    control.approve_task("Vedarth", task["task_id"], confirmed=True)
+    control.prepare_handoff("Vedarth", "general_chat_research", request_id="handoff-once")
+    control.prepare_handoff("ritavaani", "general_chat_research", request_id="handoff-once")
+    assert sum(item["summary"] == "Portable handoff prepared" for item in control.activity("Vedarth")) == 1
+
+
 def test_ui_contains_task_flow_dark_theme_and_no_hardcoded_project_fallback():
     page = render_human_control_page_v3("nonce")
     for phrase in ("Create governed task", "Create draft", "Approve", "Activate task", "dark", "system", "localStorage", "Configure execution"):

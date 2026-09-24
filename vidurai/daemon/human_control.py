@@ -298,12 +298,12 @@ class HumanControlService:
                 items.append({"project": snapshot["identity"]["name"], "kind": attention["kind"], "summary": attention["summary"]})
         return items
 
-    def _record_activity(self, scope: str, task_id: Optional[str], kind: str, summary: str, details: Optional[Dict[str, Any]] = None) -> None:
+    def _record_activity(self, scope: str, task_id: Optional[str], kind: str, summary: str, details: Optional[Dict[str, Any]] = None, request_id: Optional[str] = None) -> None:
         """Persist only explicit human actions, never previews or reads."""
         self.db._enqueue(
             """INSERT INTO work_evidence_links(link_id, project_scope, task_id, session_id, source_type, source_id, metadata, material_change, status, provenance)
                VALUES (?, ?, ?, NULL, 'human_control_activity', ?, ?, 0, 'linked', 'founder human-control activity')""",
-            (str(uuid.uuid4()), scope, task_id, kind.lower(), json.dumps({"kind": kind, "summary": summary, "details": details or {}, "status": "UNACCEPTED"}, sort_keys=True)),
+            (str(uuid.uuid4()), scope, task_id, request_id or kind.lower(), json.dumps({"kind": kind, "summary": summary, "details": details or {}, "status": "UNACCEPTED"}, sort_keys=True)),
         ).result()
 
     def activity(self, project: str) -> List[Dict[str, Any]]:
@@ -511,7 +511,7 @@ class HumanControlService:
             with self.db.get_connection_for_reading() as conn:
                 seen = conn.execute("SELECT 1 FROM work_evidence_links WHERE project_scope=? AND source_type='human_control_activity' AND source_id=?", (snapshot["identity"]["scope"], request_id)).fetchone()
             if not seen:
-                self._record_activity(snapshot["identity"]["scope"], task["task_id"] if task else None, "HANDOFF", "Portable handoff prepared", {"destination": destination, "profile": profile, "request_id": request_id})
+                self._record_activity(snapshot["identity"]["scope"], task["task_id"] if task else None, "HANDOFF", "Portable handoff prepared", {"destination": destination, "profile": profile}, request_id=request_id)
         else:
             self._record_activity(snapshot["identity"]["scope"], task["task_id"] if task else None, "HANDOFF", "Portable handoff prepared", {"destination": destination, "profile": profile})
         return {"prepared": True, "worker_launched": False, "destination": destination, "destination_effect": "Destination labels package metadata only; they do not activate work or launch a worker.", "what_will_be_sent": ["Current governed task", "Capability-specific provider-neutral context", "Relevant repository evidence"], "what_will_not_happen": ["No task activation", "No worker launch", "No founder decision or accepted-truth change"], "package": package, "choices": self.workers()}

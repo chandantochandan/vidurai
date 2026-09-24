@@ -64,9 +64,10 @@ class OrchestrationService:
             matches = []
             for candidate in rows:
                 content = json.loads(candidate["content"])
+                branding = content.get("naming_and_branding")
+                branding = branding if isinstance(branding, dict) else {}
                 names = (candidate["scope"], content.get("project_identity"), content.get("display_name"),
-                         content.get("naming_and_branding", {}).get("public_application_name"),
-                         content.get("naming_and_branding", {}).get("repository_display_name"))
+                         branding.get("public_application_name"), branding.get("repository_display_name"))
                 if any(normalized == _identity_key(name) for name in names if name):
                     matches.append(candidate["scope"])
             if len(set(matches)) == 1:
