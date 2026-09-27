@@ -817,7 +817,10 @@ class MaintainerService:
             remaining.append(f"Continue the approved task within its acceptance criteria: {task['title']}.")
         return {
             "project": snapshot["identity"]["name"],
-            "task": {"title": task["title"], "goal": task["objective"], "status": state},
+            # Keep the governed task's identity and its requested outcome
+            # separate.  ``goal`` remains for old consumers, but portable
+            # Human Control surfaces must use ``title`` and ``objective``.
+            "task": {"title": task["title"], "objective": task["objective"], "goal": task["objective"], "status": state},
             "accepted_direction": snapshot["accepted_project_truth"],
             "current_repository_state": snapshot["repository_evidence"],
             "work_completed": activity,

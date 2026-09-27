@@ -33,6 +33,12 @@ PORTABLE_WORKERS = (
 )
 _STOPWORDS = {"the", "and", "with", "for", "from", "that", "this", "task", "work", "existing", "current", "including", "restore", "fix", "consolidated", "enhancement", "project", "ikhalsa", "vidurai"}
 _EXCLUDED_CONTEXT_PARTS = {".git", ".venv", "venv", "site-packages", "__pycache__", "node_modules", "build", "dist", "scratch", ".gradle", "generated"}
+_STATUS_LABELS = {
+    "approved_not_started": "Approved — not started",
+    "awaiting_human_decision": "Awaiting human decision",
+    "awaiting_review": "Awaiting review",
+    "change_required": "Change required",
+}
 
 
 class HumanControlService:
@@ -123,9 +129,25 @@ class HumanControlService:
         snapshot = self.maintainer.snapshot(project)
         continuation = self.maintainer.continuation(project)
         current = snapshot["current_state"]
+        task = current["task"]
+        continuation_task = continuation["task"]
+        # The canonical JSON payload deliberately carries both the task title
+        # and its objective.  A legacy ``goal`` alias is retained only for
+        # consumers outside Human Control that have not yet moved over.
+        if continuation_task and task:
+            continuation_task = {
+                **continuation_task,
+                "title": task["title"],
+                "objective": task["objective"],
+                "goal": task["objective"],
+                "approved_scope": task.get("approved_scope", []),
+                "acceptance_criteria": task.get("acceptance_criteria", []),
+                "constraints": task.get("constraints", []),
+                "forbidden_scope": task.get("forbidden_scope", []),
+            }
         return {
             "project": snapshot["identity"]["name"],
-            "task": continuation["task"],
+            "task": continuation_task,
             "accepted_direction": self._public_accepted_truth(continuation["accepted_direction"]),
             "current_state": {"phase": current.get("phase"), "task_status": current.get("task_status")},
             "repository_evidence": self._public_repository(snapshot["repository_evidence"]),
@@ -212,22 +234,67 @@ class HumanControlService:
             "repository_note": repository.get("note"),
         }
 
-    def _context_rules(self, snapshot: Dict[str, Any]) -> Dict[str, List[str]]:
-        rules = snapshot["no_drift"]
+    @staticmethod
+    def _display_status(value: Any) -> str:
+        raw = str(value or "").strip().lower()
+        return _STATUS_LABELS.get(raw, raw.replace("_", " ").capitalize() if raw else "Not started")
+
+    @staticmethod
+    def _is_deliverable_research(task: Optional[Dict[str, Any]]) -> bool:
+        """Separate a real research question from a requested artifact."""
+        if not task:
+            return False
+        text = " ".join(str(task.get(key, "")) for key in ("title", "objective")).strip().casefold()
+        question_openers = ("which ", "what ", "when ", "where ", "why ", "how ", "whether ", "clarify ")
+        return not ("?" in text or text.startswith(question_openers))
+
+    def _relevant_project_rules(self, snapshot: Dict[str, Any], task: Optional[Dict[str, Any]]) -> List[str]:
+        """Return the smallest project-level rule set safe for this task.
+
+        Task constraints are always rendered verbatim.  This filters only
+        broader historical project rules, so textual-authenticity details do
+        not crowd out a UI/design direction assignment.
+        """
+        rules = self._human_list(snapshot["no_drift"])
+        if not task:
+            return rules
+        task_values: List[str] = []
+        for key in ("title", "objective", "approved_scope", "constraints", "forbidden_scope"):
+            task_values.extend(self._human_list(task.get(key, [])))
+        task_text = " ".join(task_values).casefold()
+        design_task = any(word in task_text for word in ("ui", "ux", "visual", "design", "screen", "imagery", "typography", "hierarchy"))
+        if not design_task:
+            return rules
+        mandatory = ("project isolation", "repository evidence", "canonical/source text", "sacred scripture", "sacred text", "corpus", "reader", "photograph", "image")
+        irrelevant_detail = ("vedic", "sandhi", "awadhi", "orthography", "recitation", "textual authenticity")
+        relevant = []
+        for rule in rules:
+            normalized = rule.casefold()
+            # The task itself already carries the governing requirement to
+            # preserve architecture.  A detailed storage implementation is
+            # not useful context for visual-direction research.
+            if normalized.startswith("architecture:") or any(marker in normalized for marker in irrelevant_detail):
+                continue
+            if any(marker in normalized for marker in mandatory):
+                relevant.append(rule)
+        return relevant
+
+    def _context_rules(self, snapshot: Dict[str, Any], task: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
+        rules = self._relevant_project_rules(snapshot, task)
         do_not_reopen = [item for item in rules if any(word in item.casefold() for word in ("canonical", "identity", "direction", "isolated"))]
         not_authorized = [item for item in rules if any(word in item.casefold() for word in ("merge", "push", "release", "approval", "authority"))]
         do_not_change = [item for item in rules if item not in do_not_reopen and item not in not_authorized]
         return {"do_not_reopen": do_not_reopen, "do_not_change": do_not_change, "not_authorized": not_authorized}
 
-    def _material_accepted_facts(self, snapshot: Dict[str, Any]) -> List[str]:
+    def _material_accepted_facts(self, snapshot: Dict[str, Any], task_rules: Optional[List[str]] = None) -> List[str]:
         task = snapshot["current_state"]["task"]
         facts: List[str] = []
         if task and task.get("approval_state") == "approved":
             facts.append(f"The current task is founder-approved: {task['title']}")
         for value in self._human_list(snapshot["identity"].get("mission")):
             facts.append(value)
-        for rule in snapshot["no_drift"]:
-            if any(word in rule.casefold() for word in ("scripture", "content", "isolated", "merge", "push", "release", "authorization")):
+        for rule in task_rules if task_rules is not None else snapshot["no_drift"]:
+            if any(word in rule.casefold() for word in ("scripture", "content", "isolated", "repository", "canonical", "corpus")):
                 facts.append(rule if rule.startswith("Do not ") else rule)
         return list(dict.fromkeys(facts))[:8]
 
@@ -238,7 +305,17 @@ class HumanControlService:
         canonical = self.canonical_context(project)
         task = snapshot["current_state"]["task"]
         repo = self._task_repository_context(snapshot)
-        common = {"project": snapshot["identity"]["name"], "task": canonical["task"], "accepted_facts": self._material_accepted_facts(snapshot), "rules": self._context_rules(snapshot), "repository": repo}
+        relevant_rules = self._relevant_project_rules(snapshot, task)
+        task_details = {
+            "title": task["title"] if task else None,
+            "objective": task["objective"] if task else None,
+            "status": task["maintainer_state"]["status"] if task else None,
+            "approved_scope": task.get("approved_scope", []) if task else [],
+            "acceptance_criteria": task.get("acceptance_criteria", []) if task else [],
+            "constraints": task.get("constraints", []) if task else [],
+            "forbidden_scope": task.get("forbidden_scope", []) if task else [],
+        }
+        common = {"project": snapshot["identity"]["name"], "task": task_details if task else None, "accepted_facts": self._material_accepted_facts(snapshot, relevant_rules), "rules": self._context_rules(snapshot, task), "repository": repo}
         if profile == "coding_implementation":
             return {**common, "capability": "Coding / implementation", "implementation_goal": task["objective"] if task else None,
                     "accepted_behaviour": task.get("approved_scope", []) if task else [], "remaining_work": canonical["remaining_work"],
@@ -246,9 +323,14 @@ class HumanControlService:
                     "next_action": canonical["next_action"],
                     "instruction": "Implement only the exact approved task. Preserve unrelated existing work and inspect unknown files before changing them."}
         if profile == "general_chat_research":
-            return {**common, "capability": "General chat / research", "question": "Clarify only an unresolved question needed for the current governed task." if task else "No task is active; discuss accepted facts only.",
-                    "unresolved_questions": canonical["blockers"], "must_not_research_or_reopen": snapshot["no_drift"],
-                    "instruction": "Do not begin or continue implementation. Do not reopen accepted direction without new governed evidence."}
+            if task and self._is_deliverable_research(task):
+                return {**common, "capability": "General chat / research", "research_kind": "deliverable",
+                        "deliverable": task["objective"], "must_not_research_or_reopen": relevant_rules,
+                        "instruction": "Produce only the approved research/design deliverable. Do not begin or continue implementation, select a final direction, or create an implementation prompt."}
+            return {**common, "capability": "General chat / research", "research_kind": "question",
+                    "question": task["objective"] if task else "No task is active; discuss accepted facts only.",
+                    "unresolved_questions": canonical["blockers"], "must_not_research_or_reopen": relevant_rules,
+                    "instruction": "Answer only the governed research question. Do not begin or continue implementation or reopen accepted direction without new governed evidence."}
         ready = bool(task and task["maintainer_state"]["status"] in {"awaiting_review", "awaiting_human_decision", "resolved", "completed"})
         return {**common, "capability": "Review / verification", "work_under_review": task["title"] if ready else None,
                 "claimed_changes": snapshot["ai_claims"], "available_evidence": snapshot["recent_activity"],
@@ -278,7 +360,7 @@ class HumanControlService:
         return {
             "project": snapshot["identity"]["name"],
             "where_are_we": {"accepted_truth": self._current_truth(snapshot), "phase": current["phase"], "mission": snapshot["identity"]["mission"]},
-            "current_work": {"task": task["title"] if task else None, "status": current["task_status"].replace("_", " "), "execution": self.execution_selection(snapshot["identity"]["scope"], task["task_id"] if task else None)},
+            "current_work": {"task": task["title"] if task else None, "status": self._display_status(current["task_status"]), "execution": self.execution_selection(snapshot["identity"]["scope"], task["task_id"] if task else None)},
             "task": task,
             "draft_tasks": [item for item in self.maintainer._tasks(snapshot["identity"]["scope"]) if item["approval_state"] == "draft"],
             "what_changed": {"repository_evidence": self._public_repository(snapshot["repository_evidence"]), "recent_accepted_work": current["recent_accepted_work"], "untracked_work": bool(snapshot["repository_evidence"].get("activity_detected"))},
@@ -382,7 +464,8 @@ class HumanControlService:
         if not task:
             raise ValueError("No current governed task is available to configure.")
         preview = self.task_preview(project, task["objective"], mode)
-        return {"project": snapshot["identity"]["name"], "task": task["title"], "task_goal": task["objective"], "task_id": task["task_id"], "status": task["maintainer_state"]["status"], "execution_styles": [item.upper() for item in HUMAN_EXECUTION_MODES], "recommendation": preview, "worker_routes": self.workers(), "activation_launches_ai": False}
+        selection = self.execution_selection(snapshot["identity"]["scope"], task["task_id"])
+        return {"project": snapshot["identity"]["name"], "task": task["title"], "task_goal": task["objective"], "task_id": task["task_id"], "status": self._display_status(task["maintainer_state"]["status"]), "selected_execution_mode": selection.get("execution_mode") if selection else "AUTO", "execution_styles": [item.upper() for item in HUMAN_EXECUTION_MODES], "recommendation": preview, "worker_routes": self.workers(), "activation_launches_ai": False}
 
     def start_confirmation(self, project: str, goal: str, mode: str = "auto", providers: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         """Render confirmation data only; cancelling this result has no side effect."""
@@ -458,8 +541,14 @@ class HumanControlService:
         title = profile.replace("_", " ").title()
         lines = [f"# Vidurai portable {title} context", "", "This package is provider-neutral. Claims and repository evidence are not founder acceptance.", "", "## Project", context["project"]]
         if context["task"]:
-            lines.extend(["", "## Task", context["task"]["goal"], "", "## Status", context["task"]["status"].replace("_", " ")])
-        lines.extend(["", "## Working instruction", context["instruction"], "", "## Accepted facts"])
+            lines.extend(["", "## Task", context["task"]["title"], "", "## Status", self._display_status(context["task"]["status"]), "", "## Objective", context["task"]["objective"], "", "## Working instruction", context["instruction"]])
+            for heading, key in (("Approved scope", "approved_scope"), ("Acceptance criteria", "acceptance_criteria"), ("Constraints", "constraints"), ("Forbidden scope", "forbidden_scope")):
+                lines.extend(["", f"## {heading}"])
+                values = self._human_list(context["task"].get(key, []))
+                lines.extend(f"- {item}" for item in values) if values else lines.append("- None recorded.")
+        else:
+            lines.extend(["", "## Working instruction", context["instruction"]])
+        lines.extend(["", "## Relevant accepted project facts"])
         accepted_items = self._human_list(context["accepted_facts"])
         if accepted_items:
             lines.extend(f"- {item}" for item in accepted_items)
@@ -483,11 +572,14 @@ class HumanControlService:
             else:
                 lines.append("- Preserve governed constraints and run relevant tests.")
         elif title.startswith("General"):
-            lines.extend(["", "## Question", context["question"], "", "## Unresolved questions"])
-            if context["unresolved_questions"]:
-                lines.extend(f"- {item}" for item in context["unresolved_questions"])
+            if context.get("research_kind") == "deliverable":
+                lines.extend(["", "## Deliverable", context["deliverable"], "", "## Founder decision boundary", "The worker must not select a final direction. The founder will review the deliverable and decide what proceeds.", "", "## Next expected result", "Return the requested deliverable for founder review, not implementation."])
             else:
-                lines.append("- No unresolved question is recorded.")
+                lines.extend(["", "## Question", context["question"], "", "## Unresolved questions"])
+                if context["unresolved_questions"]:
+                    lines.extend(f"- {item}" for item in context["unresolved_questions"])
+                else:
+                    lines.append("- No unresolved question is recorded.")
         else:
             lines.extend(["", "## Review readiness", context["instruction"]])
             if context["verification_questions"]:

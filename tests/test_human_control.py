@@ -61,7 +61,7 @@ def _vedarth_control(tmp_path):
     contracts = ContractService(db)
     contract = contracts.create_contract(
         ContractType.PROJECT, "Vedarth", "ritavaani",
-        {"project_identity": "ritavaani", "display_name": "Vedarth", "canonical_repository": str(root), "mission": "Vedarth mission", "frozen_decisions": ["Preserve accepted direction"]}, "test",
+        {"project_identity": "ritavaani", "display_name": "Vedarth", "canonical_repository": str(root), "mission": "Vedarth mission", "frozen_decisions": ["Preserve accepted direction", "Canonical/source text must not be creatively rewritten", "Project Isolation: do not mix repositories", "Preserve Vedic accents and Awadhi orthography"]}, "test",
     )
     assert contracts.activate_contract(contract.contract_id)
     return db, HumanControlService(db, preferences_path=tmp_path / "preferences.json")
@@ -347,7 +347,7 @@ def test_ui_task_flow_projects_execution_context_activity_and_claim_share_one_ta
     assert control.activate_task("ritavaani", draft["task_id"], "lean", {}, True, "activate-once")["already_active"]
     detail = control.project_detail("Vedarth")
     assert detail["current_work"]["task"] == title
-    assert detail["current_work"]["status"] == "active"
+    assert detail["current_work"]["status"] == "Active"
     execution = control.execution_configuration("Vedarth")
     assert execution["task"] == title
     assert control.default_profile("Vedarth") == "general_chat_research"
@@ -367,6 +367,82 @@ def test_prepared_handoff_is_idempotent_per_explicit_request_id(tmp_path):
     control.prepare_handoff("Vedarth", "general_chat_research", request_id="handoff-once")
     control.prepare_handoff("ritavaani", "general_chat_research", request_id="handoff-once")
     assert sum(item["summary"] == "Portable handoff prepared" for item in control.activity("Vedarth")) == 1
+
+
+def _activate_design_task(control):
+    task = control.create_draft_task(
+        "Vedarth",
+        "VEDARTH-UX-08 — Visual Identity, Hierarchy and Engagement Correction",
+        "Prepare 2–3 clearly differentiated visual-direction proposals for founder review.",
+        "research",
+        ["Cover Home and Granthas", "Keep Reader calm and image-free"],
+        ["Present 2–3 alternatives", "Do not select the final direction"],
+        ["UI/UX design-direction work only", "Do not modify sacred text"],
+        ["Application code changes", "Implementation prompt creation"],
+    )["task"]
+    control.approve_task("Vedarth", task["task_id"], confirmed=True)
+    control.activate_task("Vedarth", task["task_id"], "lean", {}, True, "design-activate")
+    return task
+
+
+def test_portable_context_keeps_title_and_objective_distinct_and_task_specific(tmp_path):
+    _, control = _vedarth_control(tmp_path)
+    task = _activate_design_task(control)
+    research = control.portable_markdown("Vedarth", "general_chat_research")
+    coding = control.portable_markdown("Vedarth", "coding_implementation")
+    review = control.portable_markdown("Vedarth", "review_verification")
+    for context in (research, coding, review):
+        assert f"## Task\n{task['title']}" in context
+        assert f"## Objective\n{task['objective']}" in context
+        assert context.index("## Approved scope") < context.index("## Relevant accepted project facts")
+        assert "Cover Home and Granthas" in context
+        assert "Present 2–3 alternatives" in context
+        assert "UI/UX design-direction work only" in context
+        assert "Application code changes" in context
+    assert "## Deliverable" in research
+    assert "## Question" not in research
+    assert "Clarify only an unresolved question" not in research
+    assert "Canonical/source text must not be creatively rewritten" in research
+    assert "Vedic accents" not in research
+    exported = control.portable_handoff("Vedarth", "general_chat_research")["canonical_context"]["task"]
+    assert exported["title"] == task["title"]
+    assert exported["objective"] == task["objective"]
+    assert exported["approved_scope"] == task["approved_scope"]
+
+
+def test_question_driven_research_keeps_question_and_unresolved_sections(tmp_path):
+    _, control = _vedarth_control(tmp_path)
+    task = control.create_draft_task("Vedarth", "Source question", "Which authenticated source should be used for X?", "research")["task"]
+    control.approve_task("Vedarth", task["task_id"], confirmed=True)
+    markdown = control.portable_markdown("Vedarth", "general_chat_research")
+    assert "## Question\nWhich authenticated source should be used for X?" in markdown
+    assert "## Unresolved questions" in markdown
+    assert "## Deliverable" not in markdown
+
+
+def test_execution_mode_is_explicit_and_independent_from_handoff_destination(tmp_path):
+    _, control = _vedarth_control(tmp_path)
+    task = control.create_draft_task("Vedarth", "Mode test", "Prepare research", "research")["task"]
+    control.approve_task("Vedarth", task["task_id"], confirmed=True)
+    assert control.execution_configuration("Vedarth")["selected_execution_mode"] == "AUTO"
+    control.prepare_handoff("Vedarth", "general_chat_research", destination="manual")
+    assert control.execution_configuration("Vedarth")["selected_execution_mode"] == "AUTO"
+    control.activate_task("Vedarth", task["task_id"], "lean", {}, True, "mode-lean")
+    control.prepare_handoff("Vedarth", "general_chat_research", destination="chatgpt")
+    assert control.execution_configuration("Vedarth")["selected_execution_mode"] == "LEAN"
+
+
+def test_normal_status_is_human_readable_and_ui_keeps_theme_persistence(tmp_path):
+    _, control = _vedarth_control(tmp_path)
+    task = control.create_draft_task("Vedarth", "Status test", "Prepare a brief", "research")["task"]
+    control.approve_task("Vedarth", task["task_id"], confirmed=True)
+    assert control.project_detail("Vedarth")["current_work"]["status"] == "Approved — not started"
+    assert control.execution_configuration("Vedarth")["status"] == "Approved — not started"
+    page = render_human_control_page_v3("nonce")
+    assert "approved_not_started" not in page
+    assert "selected_execution_mode" in page
+    assert "localStorage.setItem('vidurai-theme'" in page
+    assert "body.dataset.theme" in page
 
 
 def test_ui_contains_task_flow_dark_theme_and_no_hardcoded_project_fallback():
