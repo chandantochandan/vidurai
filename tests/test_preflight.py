@@ -3,7 +3,15 @@ import pytest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
-from vidurai.core.preflight import run_preflight, assert_preflight, PreflightError
+from vidurai.core.preflight import (
+    run_preflight,
+    assert_preflight,
+    run_core_preflight,
+    assert_core_preflight,
+    run_runner_preflight,
+    assert_runner_preflight,
+    PreflightError,
+)
 from vidurai.storage.migrations import TARGET_SCHEMA_VERSION
 
 class DummyDB:
@@ -170,3 +178,138 @@ def test_repeated_preflight_idempotent(mock_exists, mock_access, mock_subprocess
     result1 = run_preflight(db)
     result2 = run_preflight(db)
     assert result1 == result2
+
+
+# --- V-STAB-01: Two-layer preflight decoupling tests ---
+
+# 15. Core preflight succeeds with zero Codex binary available
+@patch.dict(os.environ, {"CODEX_BIN": ""})
+def test_core_preflight_succeeds_without_codex(tmp_path, mock_shutil_which):
+    from vidurai.storage.database import MemoryDatabase
+
+    with patch("pathlib.Path.exists", return_value=False):
+        db = MemoryDatabase(tmp_path / "core.db")
+        result = run_core_preflight(db)
+        assert result.status == "READY"
+        assert result.scope == "core"
+        assert result.db_schema_version == TARGET_SCHEMA_VERSION
+        assert result.journal_mode == "wal"
+        assert result.executable_path is None
+        assert result.vidurai_home
+
+        asserted = assert_core_preflight(db)
+        assert asserted.status == "READY"
+
+
+# 16. Core preflight rejects non-WAL journal mode
+def test_core_preflight_blocks_non_wal_journal_mode(tmp_path):
+    import sqlite3
+    from vidurai.storage.migrations import run_migrations
+
+    db_path = tmp_path / "delete_mode.db"
+    setup_conn = sqlite3.connect(db_path)
+    setup_conn.execute("PRAGMA journal_mode=DELETE")
+    run_migrations(setup_conn)
+    setup_conn.close()
+
+    class DeleteModeDB:
+        def get_connection_for_reading(self):
+            return sqlite3.connect(db_path)
+
+    result = run_core_preflight(DeleteModeDB())
+    assert result.status == "BLOCKED"
+    assert result.scope == "core"
+    assert result.journal_mode == "delete"
+    assert "expected 'wal'" in result.reason
+
+
+# 17. Domain orchestration & workflow services succeed without Codex on PATH
+@patch.dict(os.environ, {"CODEX_BIN": ""})
+def test_domain_services_work_without_codex(tmp_path, mock_shutil_which):
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.daemon.orchestration import OrchestrationService
+    from vidurai.daemon.workflow import WorkLifecycleService
+
+    with patch("vidurai.core.preflight.discover_codex") as mock_discover:
+        db = MemoryDatabase(tmp_path / "domain.db")
+        orch = OrchestrationService(db)
+        wf = WorkLifecycleService(db)
+
+        task = orch.create_task(
+            "proj-a",
+            "Domain test",
+            "Verify no external CLI required",
+            "implementation_executor",
+            ["work"],
+            ["c1"],
+            [],
+            [],
+            "founder",
+        )
+        orch.approve_task(task["task_id"], "founder")
+        session = orch.start_session(
+            "local-client", "terra", "implementation_executor", "proj-a", task["task_id"]
+        )
+        assert session["session_id"]
+
+        review_handoff = orch.create_handoff(
+            "review",
+            "proj-a",
+            "senior_engineering_reviewer",
+            {"completion_handoff_id": "dummy"},
+            "test",
+            task["task_id"],
+            session["session_id"],
+        )
+        reviewer_session = wf.establish_reviewer_session(
+            "proj-a",
+            task["task_id"],
+            "senior_engineering_reviewer",
+            review_handoff["handoff_id"],
+            "sol-client",
+            "sol",
+        )
+        assert reviewer_session["session_id"]
+        mock_discover.assert_not_called()
+
+
+# 18. External Codex runner adapter preflight still fails loudly when missing
+@patch.dict(os.environ, {"CODEX_BIN": ""})
+def test_runner_preflight_codex_missing_raises(mock_shutil_which):
+    with patch("pathlib.Path.exists", return_value=False):
+        result = run_runner_preflight("codex")
+        assert result.status == "BLOCKED"
+        assert result.scope == "runner"
+        assert result.runner == "codex"
+        assert "discovered" in result.reason
+
+        with pytest.raises(PreflightError) as exc:
+            assert_runner_preflight("codex")
+        assert "No valid Codex executable" in str(exc.value)
+
+
+# 19. Unsupported runner name fails loudly at adapter boundary
+def test_runner_preflight_unsupported_runner_raises():
+    result = run_runner_preflight("nonexistent-runner")
+    assert result.status == "BLOCKED"
+    assert result.scope == "runner"
+    assert "Unsupported external runner" in result.reason
+
+    with pytest.raises(PreflightError):
+        assert_runner_preflight("nonexistent-runner")
+
+
+# 20. Full preflight blocks when core is READY but Codex runner is missing
+@patch.dict(os.environ, {"CODEX_BIN": ""})
+def test_full_preflight_blocks_when_runner_missing(tmp_path, mock_shutil_which):
+    from vidurai.storage.database import MemoryDatabase
+
+    with patch("pathlib.Path.exists", return_value=False):
+        db = MemoryDatabase(tmp_path / "full.db")
+        result = run_preflight(db)
+        assert result.status == "BLOCKED"
+        assert result.scope == "full"
+        assert result.db_schema_version == TARGET_SCHEMA_VERSION
+        assert result.journal_mode == "wal"
+        with pytest.raises(PreflightError):
+            assert_preflight(db)

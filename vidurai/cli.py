@@ -1787,10 +1787,10 @@ def mcp_gateway(client_id):
     import anyio
     
     from vidurai.storage.database import MemoryDatabase
-    from vidurai.core.preflight import assert_preflight, PreflightError
+    from vidurai.core.preflight import assert_core_preflight, PreflightError
     try:
         db = MemoryDatabase()
-        assert_preflight(db)
+        assert_core_preflight(db)
     except PreflightError as e:
         import sys
         sys.stderr.write(f"Preflight Error: {e}\n")
