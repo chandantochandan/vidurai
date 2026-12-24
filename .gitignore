@@ -16,6 +16,8 @@ ENV/
 
 # Project
 *.db
+/vidurai.db
+*.bak
 *.sqlite
 logs/
 data/
