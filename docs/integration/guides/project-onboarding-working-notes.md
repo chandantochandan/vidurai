@@ -199,3 +199,24 @@ created.
 - Future installer/init requirement: verify runtime supported schema against
   the existing local database schema before activating MCP clients, and stop
   with a clear non-destructive incompatibility report when they differ.
+
+---
+
+## V-HUMAN-CONTROL-04 — canonical task identity correction
+
+- Symptom: a task created through the human display name `Vedarth` persisted
+  under a separate `Vedarth` scope while the maintained project scope is
+  `ritavaani`; Human Control consequently showed blank or mismatched task
+  projections.
+- Resolution: task persistence and Human Control now resolve maintained display
+  names and supported transliteration variants to one canonical project scope
+  before reads or writes. Explicit task activation records the selected task
+  as current operating state; it never launches a worker.
+- Historical repair: accidental alias-scope task
+  `2b756e04-8e68-412e-93ca-faea30fe9bd6` was retained as cancelled audit
+  history, annotated with its canonical replacement. Canonical task
+  `66e003e7-5ec1-45a5-9bdf-29a0e337e34e` remains approved and not started.
+- UI implication: normal founder task flow is draft → approve → activate in
+  Human Control; no JSON, UUID, or CLI task creation is needed. Activity uses
+  idempotency keys for confirmed actions, and a research task defaults Context
+  to the research profile unless the founder chooses another capability.

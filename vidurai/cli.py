@@ -39,6 +39,7 @@ from vidurai.config import VIDURAI_HOME
 # This MUST match vidurai/__version__.py
 __version__ = "2.2.0"
 
+
 # ============================================================================
 # LAZY LOADING HELPERS
 # These functions check availability without importing heavy modules
@@ -119,6 +120,21 @@ def cli():
         vidurai server                         # Start MCP server
     """
     pass
+
+
+@cli.command("install-launcher")
+def install_launcher():
+    """Install the personal ``vidurai`` command for new ordinary zsh shells."""
+    from vidurai.launcher import install_user_launcher
+    result = install_user_launcher()
+    click.echo(f"Installed {result['launcher']}")
+    click.echo(f"Added an idempotent PATH entry to {result['profile']}")
+
+
+@cli.command("runtime-identity")
+def runtime_identity():
+    """Print the loaded CLI module path for launcher/runtime verification."""
+    click.echo(str(Path(__file__).resolve()))
 
 
 # ============================================================================
@@ -280,6 +296,24 @@ def stop():
     is_running, pid = _is_daemon_running()
 
     if not is_running:
+        # Human Control is a separate loopback-only service, not the Guardian
+        # daemon.  Give the founder the same single-command clean stop path.
+        from vidurai.human_control_server import CONTROL_PID_FILE
+        if CONTROL_PID_FILE.exists():
+            try:
+                control_pid = int(CONTROL_PID_FILE.read_text().strip())
+                control = psutil.Process(control_pid)
+                control.terminate()
+                control.wait(timeout=2)
+                click.echo("✅ Vidurai Human Control stopped.")
+            except (ValueError, psutil.NoSuchProcess):
+                click.echo("⚪ Vidurai Human Control is not running.")
+            except psutil.TimeoutExpired:
+                control.kill()
+                click.echo("✅ Vidurai Human Control stopped.")
+            finally:
+                CONTROL_PID_FILE.unlink(missing_ok=True)
+            return
         click.echo("⚪ Vidurai Guardian is not running.")
         # Clean up stale PID file if exists
         PID_FILE.unlink(missing_ok=True)
@@ -326,7 +360,10 @@ def stop():
 
 
 @cli.command()
-def status():
+@click.argument('project', required=False)
+@click.option('--json', 'as_json', is_flag=True, help='Show the Maintainer projection as JSON.')
+@click.option('--verbose', is_flag=True, help='Include the evidence-boundary explanation.')
+def status(project, as_json, verbose):
     """Show Vidurai Guardian daemon status.
 
     Displays:
@@ -338,6 +375,16 @@ def status():
     Examples:
         vidurai status                # Check daemon status
     """
+    if project:
+        from vidurai.storage.database import MemoryDatabase
+        from vidurai.core.maintainer import MaintainerService, render_snapshot
+        snapshot = MaintainerService(MemoryDatabase()).snapshot(project)
+        click.echo(json.dumps(snapshot, indent=2, ensure_ascii=False) if as_json else render_snapshot(snapshot, verbose=verbose))
+        return
+
+    if as_json or verbose:
+        raise click.UsageError('--json and --verbose require a project, for example: vidurai status ikhalsa')
+
     is_running, pid = _is_daemon_running()
 
     if not is_running:
@@ -374,6 +421,107 @@ def status():
 
     click.echo(f"   Log: {LOG_FILE}")
     click.echo(f"   PID file: {PID_FILE}")
+
+
+@cli.command('projects')
+@click.option('--json', 'as_json', is_flag=True, help='Show detailed project data as JSON.')
+@click.option('--verbose', is_flag=True, help='Include evidence-boundary explanations.')
+def projects(as_json, verbose):
+    """Show the founder-facing dashboard for maintained projects."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.core.maintainer import MaintainerService, render_snapshot
+
+    snapshots = MaintainerService(MemoryDatabase()).projects()
+    if as_json:
+        click.echo(json.dumps(snapshots, indent=2, ensure_ascii=False))
+        return
+    if not snapshots:
+        click.echo('No maintained projects are registered.')
+        return
+    for index, snapshot in enumerate(snapshots):
+        if index:
+            click.echo()
+        click.echo(render_snapshot(snapshot, verbose=verbose))
+
+
+@cli.command('continue')
+@click.argument('project')
+@click.option('--json', 'as_json', is_flag=True, help='Show the continuation capsule as JSON.')
+def continue_project(project, as_json):
+    """Produce a compact, model-neutral continuation capsule."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.core.maintainer import MaintainerService, render_continuation
+
+    capsule = MaintainerService(MemoryDatabase()).continuation(project)
+    click.echo(json.dumps(capsule, indent=2, ensure_ascii=False) if as_json else render_continuation(capsule))
+
+
+@cli.command('control')
+@click.option('--no-open', is_flag=True, help='Do not open the local Human Control page automatically.')
+def human_control(no_open):
+    """Open the loopback-only founder Human Control surface."""
+    from vidurai.human_control_server import run
+    run(open_browser=not no_open)
+
+
+@cli.command('next')
+@click.option('--json', 'as_json', is_flag=True, help='Show detailed next actions as JSON.')
+def next_actions(as_json):
+    """Show active, blocked, and founder-attention work across projects."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.core.maintainer import MaintainerService
+
+    items = MaintainerService(MemoryDatabase()).next_actions()
+    if as_json:
+        click.echo(json.dumps(items, indent=2, ensure_ascii=False))
+        return
+    for item in items:
+        click.echo(f"{item['project']} — {item['health'].replace('_', ' ').upper()}")
+        click.echo(f"  Next: {item['next_action']}")
+        if item['human_attention'] != 'None':
+            click.echo(f"  Human attention: {item['human_attention']}")
+
+
+@cli.command('reconcile')
+@click.argument('project')
+@click.option('--confirm', is_flag=True, help='Record the observed repository state as a working baseline, not accepted truth.')
+@click.option('--yes', 'assume_yes', is_flag=True, help='Confirm non-interactively; intended for explicit automation and tests.')
+@click.option('--json', 'as_json', is_flag=True, help='Show detailed reconciliation data as JSON.')
+def reconcile_project(project, confirm, assume_yes, as_json):
+    """Inspect repository evidence and optionally record a non-acceptance working baseline."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.core.maintainer import MaintainerService
+
+    service = MaintainerService(MemoryDatabase())
+    preview = service.reconcile(project)
+    if preview['status'] == 'blocked':
+        if as_json:
+            click.echo(json.dumps(preview, indent=2, ensure_ascii=False))
+        else:
+            click.echo(f"{preview['project']} — BLOCKED")
+            click.echo(preview['repository_identity']['reason'])
+        return
+    if not confirm:
+        if as_json:
+            click.echo(json.dumps(preview, indent=2, ensure_ascii=False))
+        else:
+            evidence = preview['repository_evidence']
+            click.echo(f"{preview['project']} repository reconciliation — preview")
+            if evidence.get('git_repository'):
+                click.echo(f"Branch: {evidence['branch']} at {(evidence['head'] or '')[:12]}")
+                click.echo(f"Uncommitted changes: {evidence['changed_file_count']}")
+                if evidence.get('commits_since_baseline') is not None:
+                    click.echo(f"Commits since working baseline: {evidence['commits_since_baseline']}")
+                if evidence.get('changed_files'):
+                    click.echo('Relevant changed files: ' + ', '.join(evidence['changed_files'][:6]))
+            click.echo('This is repository evidence only; it does not change accepted project truth.')
+            click.echo('Use --confirm to record this as the working baseline.')
+        return
+    if not assume_yes and not click.confirm('Use this repository state as the current WORKING baseline?', default=True):
+        click.echo('Reconciliation not recorded.')
+        return
+    recorded = service.reconcile(project, confirm=True)
+    click.echo(json.dumps(recorded, indent=2, ensure_ascii=False) if as_json else 'Working baseline recorded. Accepted project truth is unchanged.')
 
 
 @cli.command()
@@ -2080,7 +2228,49 @@ def state_alias(project, alias, provenance):
 
 @cli.group("task")
 def task_group():
-    """CTX-01 explicit governed task administration."""
+    """Task intake plus explicit governed task administration."""
+
+
+@task_group.command("intake")
+@click.argument("project")
+@click.argument("goal")
+@click.option("--mode", type=click.Choice(["auto", "lean", "guarded", "strict"], case_sensitive=False), default="auto", show_default=True)
+@click.option("--start", is_flag=True, help="Create and approve this as the current governed task after confirmation.")
+@click.option("--yes", "assume_yes", is_flag=True, help="Confirm --start non-interactively; intended for explicit automation and tests.")
+@click.option("--json", "as_json", is_flag=True, help="Show detailed intake data as JSON.")
+def task_intake(project, goal, mode, start, assume_yes, as_json):
+    """Recommend the minimum sufficient execution path; use --start for explicit activation."""
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.core.maintainer import MaintainerService
+
+    service = MaintainerService(MemoryDatabase())
+    intake = service.task_intake(project, goal, mode.lower())
+    if start:
+        if intake['human_decision_required_now']:
+            raise click.ClickException('This goal needs a founder direction decision before it can be started.')
+        if not assume_yes and not click.confirm("Start this as the project's current task?", default=True):
+            click.echo('Task preview only; no task was started.')
+            return
+        started = service.start_task(project, goal, mode.lower())
+        if as_json:
+            click.echo(json.dumps(started, indent=2, ensure_ascii=False))
+        else:
+            click.echo('Task started as current governed work. No AI agent was launched.')
+        return
+    if as_json:
+        click.echo(json.dumps(intake, indent=2, ensure_ascii=False))
+        return
+    click.echo(f"Task: {intake['understood_goal']}")
+    click.echo(f"Disposition: {intake['disposition'].replace('_', ' ')}")
+    click.echo(f"Execution mode: {intake['recommended_execution_mode']} — {intake['why']}")
+    click.echo("Capabilities: " + ", ".join(intake['capabilities']))
+    click.echo(f"Research required: {'Yes' if intake['research_required'] else 'No'}")
+    click.echo(f"Independent review required: {'Yes' if intake['independent_review_required'] else 'No'}")
+    click.echo(f"Human decision required now: {'Yes' if intake['human_decision_required_now'] else 'No'}")
+    if intake['drag_signals']:
+        for signal in intake['drag_signals']:
+            click.echo(f"DRAG: {signal['code']} — {signal['message']}")
+            click.echo(f"  Action: {signal['recommendation']}")
 
 
 @task_group.command("create")
