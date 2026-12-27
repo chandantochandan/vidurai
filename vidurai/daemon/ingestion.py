@@ -75,6 +75,21 @@ async def ingest_class1_evidence(
     is_valid, err_code, err_msg = validate_class1_evidence(msg_version, norm_type, msg_ts, msg_id, norm_data)
     if not is_valid:
         return False, {"error": err_code, "retryable": False}
+
+    # 2.1 V-SEC-01: Sanitize secrets & PII BEFORE canonical hashing or SQLite persistence.
+    # Preserve structural/path fields untouched so project identity & paths stay canonical.
+    from vidurai.core.ingestion.sanitizer import sanitize_obj
+    for key in ("content", "message", "gist", "verbatim", "summary", "error", "output", "command"):
+        if key in norm_data and norm_data[key] is not None:
+            norm_data[key] = sanitize_obj(norm_data[key])
+    if isinstance(norm_data.get("metadata"), dict):
+        preserved_paths = {
+            pk: norm_data["metadata"][pk]
+            for pk in ("project_path", "project", "file", "file_path")
+            if pk in norm_data["metadata"]
+        }
+        norm_data["metadata"] = sanitize_obj(norm_data["metadata"])
+        norm_data["metadata"].update(preserved_paths)
         
     # 2.5 WP-03: Project Identity Resolution
     project_path = norm_data.get('project_path') or norm_data.get('project') or ''
@@ -83,13 +98,15 @@ async def ingest_class1_evidence(
     if identity.get('ambiguous'):
         return False, {"error": "ambiguous_project_identity", "retryable": False, "reason": identity.get('error')}
         
-    # Inject identity into norm_data so _process_receipt_async can use it for DB insertion
-    norm_data['_identity'] = identity
-
-    # 3. Canonical JSON and Hash
+    # 3. Canonical JSON and Hash (computed BEFORE attaching internal _identity metadata,
+    # whose remote_fingerprint transitions from 'local_only' to 'persisted_local' after first write)
     ts = msg_ts or int(time.time() * 1000)
     canon_json = generate_canonical_payload(msg_version, norm_type, ts, norm_data)
     payload_hash = generate_canonical_hash(canon_json)
+
+    # Inject identity into norm_data/msg_data for downstream DB insertion
+    norm_data['_identity'] = identity
+    msg_data['_identity'] = identity
     
     # 4. Idempotency Check
     receipt_id = str(uuid.uuid4())

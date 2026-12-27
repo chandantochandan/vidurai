@@ -503,6 +503,10 @@ class MemoryDatabase:
             The ID of the newly created memory
         """
         try:
+            from vidurai.core.ingestion.sanitizer import sanitize_text
+            verbatim = sanitize_text(verbatim) if verbatim else verbatim
+            gist = sanitize_text(gist) if gist else gist
+
             project_id = self.get_or_create_project(project_path, identity=identity)
 
             # Calculate expiration
@@ -594,6 +598,10 @@ class MemoryDatabase:
         WP-02 Atomic Transaction: Process a memory and link it to its receipt.
         """
         try:
+            from vidurai.core.ingestion.sanitizer import sanitize_text
+            verbatim = sanitize_text(verbatim) if verbatim else verbatim
+            gist = sanitize_text(gist) if gist else gist
+
             project_id = self.get_or_create_project(project_path, identity=identity)
 
             expires_at = None
@@ -751,19 +759,81 @@ class MemoryDatabase:
             logger.error(f"Error updating memory aggregation: {e}")
             return False
 
-    def cleanup_expired(self) -> int:
+    def delete_memory(self, memory_id: int) -> bool:
         """
-        Remove expired memories.
-
-        Ironclad Rule II: Uses _enqueue for writes.
+        Atomically delete a memory and propagate removal to memories_fts and
+        audience_gists within a single SQLite transaction.
         """
         try:
-            future = self._enqueue("""
-                DELETE FROM memories
-                WHERE expires_at IS NOT NULL
-                    AND expires_at < datetime('now')
-            """, ())
-            deleted = future.result()
+            with self.get_connection_for_reading() as conn:
+                exists = conn.execute("SELECT 1 FROM memories WHERE id = ?", (memory_id,)).fetchone()
+            if not exists:
+                return False
+
+            queries = [
+                ("DELETE FROM memories_fts WHERE memory_id = ?", (memory_id,)),
+                ("DELETE FROM audience_gists WHERE memory_id = ?", (memory_id,)),
+                ("DELETE FROM memories WHERE id = ?", (memory_id,)),
+            ]
+            self._enqueue_transaction(queries).result()
+            logger.debug(f"Deleted memory {memory_id} with FTS5 and audience_gists propagation")
+            return True
+        except Exception as e:
+            logger.error(f"Error deleting memory {memory_id}: {e}")
+            return False
+
+    def delete_project_memories(self, project_id: int) -> int:
+        """
+        Atomically delete all memories for a project and propagate removal to
+        memories_fts and audience_gists within a single SQLite transaction.
+        """
+        try:
+            with self.get_connection_for_reading() as conn:
+                rows = conn.execute(
+                    "SELECT id FROM memories WHERE project_id = ?", (project_id,)
+                ).fetchall()
+            memory_ids = [r[0] for r in rows]
+            if not memory_ids:
+                return 0
+
+            placeholders = ",".join("?" for _ in memory_ids)
+            id_tuple = tuple(memory_ids)
+            queries = [
+                (f"DELETE FROM memories_fts WHERE memory_id IN ({placeholders})", id_tuple),
+                (f"DELETE FROM audience_gists WHERE memory_id IN ({placeholders})", id_tuple),
+                ("DELETE FROM memories WHERE project_id = ?", (project_id,)),
+            ]
+            self._enqueue_transaction(queries).result()
+            logger.info(f"Deleted {len(memory_ids)} memories for project {project_id} (propagated to FTS5 & audience_gists)")
+            return len(memory_ids)
+        except Exception as e:
+            logger.error(f"Error deleting memories for project {project_id}: {e}")
+            return 0
+
+    def cleanup_expired(self) -> int:
+        """
+        Remove expired memories and propagate deletion to memories_fts and audience_gists.
+
+        Ironclad Rule II: Uses _enqueue_transaction for atomic writes.
+        """
+        try:
+            with self.get_connection_for_reading() as conn:
+                rows = conn.execute(
+                    "SELECT id FROM memories WHERE expires_at IS NOT NULL AND expires_at < datetime('now')"
+                ).fetchall()
+            expired_ids = [r[0] for r in rows]
+            if not expired_ids:
+                return 0
+
+            placeholders = ",".join("?" for _ in expired_ids)
+            id_tuple = tuple(expired_ids)
+            queries = [
+                (f"DELETE FROM memories_fts WHERE memory_id IN ({placeholders})", id_tuple),
+                (f"DELETE FROM audience_gists WHERE memory_id IN ({placeholders})", id_tuple),
+                (f"DELETE FROM memories WHERE id IN ({placeholders})", id_tuple),
+            ]
+            self._enqueue_transaction(queries).result()
+            deleted = len(expired_ids)
 
             if deleted > 0:
                 logger.info(f"Cleaned up {deleted} expired memories")

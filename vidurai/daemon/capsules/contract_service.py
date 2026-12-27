@@ -24,26 +24,15 @@ from .contracts import (
 from vidurai.storage.database import MemoryDatabase
 from vidurai.daemon.orchestration import OrchestrationService
 
-logger = logging.getLogger("vidurai.capsules.contract_service")
+from .models import UNTRUSTED_DATA_NOTICE, escape_framing_delimiters
 
-# Patterns for secret redaction
-SECRET_PATTERNS = [
-    re.compile(r'sk-[A-Za-z0-9_]{20,}'),
-    re.compile(r'ghp_[A-Za-z0-9]{36,}'),
-    re.compile(r'gho_[A-Za-z0-9]{36,}'),
-    re.compile(r'xoxb-[A-Za-z0-9\-]+'),
-    re.compile(r'-----BEGIN (RSA |EC )?PRIVATE KEY-----'),
-    re.compile(r'AKIA[0-9A-Z]{16}'),
-    re.compile(r'password\s*[=:]\s*\S+', re.IGNORECASE),
-    re.compile(r'token\s*[=:]\s*["\']?[A-Za-z0-9_\-]{20,}', re.IGNORECASE),
-]
+logger = logging.getLogger("vidurai.capsules.contract_service")
 
 
 def _redact_secrets(text: str) -> str:
-    """Redact known secret patterns from text."""
-    for pat in SECRET_PATTERNS:
-        text = pat.sub("[REDACTED]", text)
-    return text
+    """Redact secrets & PII using the canonical PIISanitizer (V-SEC-01)."""
+    from vidurai.core.ingestion.sanitizer import sanitize_text
+    return sanitize_text(text)
 
 
 def _compute_content_hash(content: Dict[str, Any]) -> str:
@@ -637,10 +626,18 @@ class ContractService:
             "agent_version": agent_contract.current_version if agent_contract else None,
         }
 
-        # 9. Redact secrets
-        human_rules = json.loads(_redact_secrets(json.dumps(human_rules)))
-        frozen_decisions = [_redact_secrets(d) for d in frozen_decisions]
-        project_constraints = json.loads(_redact_secrets(json.dumps(project_constraints)))
+        # 9. Defense-in-depth sanitization of all sections via canonical PIISanitizer
+        from vidurai.core.ingestion.sanitizer import sanitize_obj
+        human_rules = sanitize_obj(human_rules)
+        frozen_decisions = sanitize_obj(frozen_decisions)
+        project_constraints = sanitize_obj(project_constraints)
+        capabilities = sanitize_obj(capabilities)
+        accepted_state = sanitize_obj(accepted_state)
+        task_section = sanitize_obj(task_section)
+        recent_delta = sanitize_obj(recent_delta)
+        unresolved = sanitize_obj(unresolved)
+        forbidden = sanitize_obj(forbidden)
+        escalation = sanitize_obj(escalation)
 
         # 10. Build capsule
         capsule = AgentContextCapsule(

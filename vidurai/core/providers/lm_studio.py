@@ -8,6 +8,10 @@ from vidurai.core.providers.config import LocalInferenceConfig
 class LMStudioProvider(ModelProvider):
     def __init__(self, config: LocalInferenceConfig):
         self.config = config
+        if not self.config.allow_cloud_fallback and not self.config.validate_local_binding():
+            raise ValueError(
+                "LMStudioProvider must be bound to localhost/127.0.0.1 (cloud fallback is disabled)"
+            )
         if not self.config.validate_local_binding():
             raise ValueError("LMStudioProvider must be bound to localhost/127.0.0.1")
             

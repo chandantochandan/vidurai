@@ -1383,15 +1383,7 @@ def clear(project):
         db = MemoryDatabase()
         project_id = db.get_or_create_project(project)
 
-        # Use proper connection with WAL mode for delete operation
-        conn = db.get_connection_for_reading()
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("PRAGMA synchronous=NORMAL;")
-        cursor = conn.cursor()
-        cursor.execute("DELETE FROM memories WHERE project_id = ?", (project_id,))
-        deleted = cursor.rowcount
-        conn.commit()
-        conn.close()
+        deleted = db.delete_project_memories(project_id)
 
         click.echo(f"✅ Deleted {deleted} memories from {Path(project).resolve().name}")
 

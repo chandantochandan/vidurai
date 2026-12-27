@@ -20,7 +20,8 @@ class CapsuleService:
         project_uuid: str,
         task: str,
         requested_categories: List[CapsuleCategory],
-        max_items: int
+        max_items: int,
+        branch: Optional[str] = None,
     ) -> tuple[List[CapsuleItem], List[CapsuleExcludedItem], str]:
         project_id = self.db.get_or_create_project(project_path)
         
@@ -66,9 +67,10 @@ class CapsuleService:
                 
             if cat in requested_categories:
                 if len(items) < max_items:
-                    import re
-                    safe_content = re.sub(r'sk-[A-Za-z0-9_]{20,}', '[REDACTED SECRET]', gist)
-                    
+                    from vidurai.core.ingestion.sanitizer import sanitize_text
+                    from .models import escape_framing_delimiters
+                    safe_content = escape_framing_delimiters(sanitize_text(gist))
+
                     items.append(CapsuleItem(
                         item_id=str(uuid.uuid4()),
                         category=cat,
@@ -91,7 +93,7 @@ class CapsuleService:
         # Compute temporary hash
         temp_capsule = ContextCapsule(
             capsule_id="temp", client_id="temp", project_uuid=project_uuid,
-            branch=None, task=task, content_hash="", status=CapsuleStatus.PREVIEW,
+            branch=branch, task=task, content_hash="", status=CapsuleStatus.PREVIEW,
             items=items, excluded_items=excluded_items
         )
         return items, excluded_items, temp_capsule.compute_hash()
@@ -110,7 +112,7 @@ class CapsuleService:
         Generate a Context Capsule preview by selecting minimum sufficient truth from the DB.
         """
         items, excluded_items, content_hash = self._build_preview_state(
-            project_path, project_uuid, task, requested_categories, max_items
+            project_path, project_uuid, task, requested_categories, max_items, branch=branch
         )
         
         capsule_id = str(uuid.uuid4())
@@ -206,24 +208,48 @@ class CapsuleService:
         capsule = self.get_capsule(capsule_id)
         if not capsule or capsule.client_id != client_id or capsule.status != CapsuleStatus.PREVIEW:
             return False
-            
-        # Check staleness
-        requested_cats = list(set(item.category for item in capsule.items)) # Approximate requested categories
-        if not requested_cats:
-            # Fallback if no items were matched previously
-            requested_cats = [CapsuleCategory.EVIDENCE, CapsuleCategory.DECISION, CapsuleCategory.WORKING, CapsuleCategory.UNRESOLVED, CapsuleCategory.CONTRADICTION, CapsuleCategory.INTERPRETATION, CapsuleCategory.RECOMMENDATION]
-        
-        max_items = len(capsule.items) + len(capsule.excluded_items)
-        _, _, current_hash = self._build_preview_state(
-            project_path, capsule.project_uuid, capsule.task, requested_cats, max_items
-        )
-        
-        if current_hash != capsule.content_hash:
-            logger.warning("Capsule preview is stale. Source records changed.")
-            # Auto-reject stale capsule
+
+        # Reject expired previews and mark them expired
+        if capsule.expires_at and datetime.now().isoformat() > capsule.expires_at:
+            logger.warning("Capsule preview has expired.")
+            self.db._enqueue(
+                "UPDATE context_capsules SET status = ? WHERE capsule_id = ?",
+                (CapsuleStatus.EXPIRED.value, capsule_id),
+            ).result()
+            return False
+
+        # Verify stored items were not tampered with before approval
+        if capsule.compute_hash() != capsule.content_hash:
+            logger.warning("Capsule content_hash mismatch detected on approval.")
             self.reject_capsule(client_id, capsule_id)
             return False
-            
+
+        # Check staleness against live source records
+        requested_cats = list(set(item.category for item in capsule.items))  # Approximate requested categories
+        if not requested_cats:
+            requested_cats = [
+                CapsuleCategory.EVIDENCE,
+                CapsuleCategory.DECISION,
+                CapsuleCategory.WORKING,
+                CapsuleCategory.UNRESOLVED,
+                CapsuleCategory.CONTRADICTION,
+                CapsuleCategory.INTERPRETATION,
+                CapsuleCategory.RECOMMENDATION,
+            ]
+
+        # Preserve budget cap only if the original preview actually hit budget truncation;
+        # otherwise use a high ceiling so newly added matching records trigger staleness rejection.
+        was_budget_capped = any(e.exclusion_reason == "Exceeds requested budget" for e in capsule.excluded_items)
+        max_items = len(capsule.items) if was_budget_capped else 1_000_000
+        _, _, current_hash = self._build_preview_state(
+            project_path, capsule.project_uuid, capsule.task, requested_cats, max_items, branch=capsule.branch
+        )
+
+        if current_hash != capsule.content_hash:
+            logger.warning("Capsule preview is stale. Source records changed.")
+            self.reject_capsule(client_id, capsule_id)
+            return False
+
         future = self.db._enqueue(
             "UPDATE context_capsules SET status = ? WHERE capsule_id = ?",
             (CapsuleStatus.APPROVED.value, capsule_id)
@@ -247,10 +273,30 @@ class CapsuleService:
         capsule = self.get_capsule(capsule_id)
         if not capsule or capsule.client_id != client_id or capsule.status != CapsuleStatus.APPROVED:
             return None
-            
+
         if capsule.expires_at and datetime.now().isoformat() > capsule.expires_at:
+            self.db._enqueue(
+                "UPDATE context_capsules SET status = ? WHERE capsule_id = ?",
+                (CapsuleStatus.EXPIRED.value, capsule_id),
+            ).result()
             return None
-            
+
+        # Verify project binding when project_path is provided
+        if project_path:
+            with self.db.get_connection_for_reading() as conn:
+                proj_row = conn.execute(
+                    "SELECT p.project_uuid FROM projects p LEFT JOIN project_aliases a ON a.project_id = p.id WHERE p.path = ? OR a.path = ? LIMIT 1",
+                    (project_path, project_path),
+                ).fetchone()
+            if proj_row and proj_row[0] and proj_row[0] != capsule.project_uuid:
+                logger.warning("Capsule project_uuid mismatch on consumption.")
+                return None
+
+        # Verify integrity of persisted capsule items against approved content_hash
+        if capsule.compute_hash() != capsule.content_hash:
+            logger.warning("Capsule content_hash tampered before consumption.")
+            return None
+
         future = self.db._enqueue(
             "UPDATE context_capsules SET delivery_count = delivery_count + 1 WHERE capsule_id = ?",
             (capsule_id,)

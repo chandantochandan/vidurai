@@ -506,9 +506,20 @@ class MCPGateway:
                 # returns Memory objects from a separate in-memory cache and caused
                 # this endpoint to fail when treated as mapping rows.
                 results = db.recall_memories(project_path=project_path, query=query, limit=5)
-                formatted = [{"id": str(r["id"]), "content": r.get("gist") or r.get("verbatim"), "provenance": r.get("event_type", "unknown")} for r in results]
+                from vidurai.core.ingestion.sanitizer import sanitize_text
+                from vidurai.daemon.capsules.models import UNTRUSTED_DATA_NOTICE, escape_framing_delimiters
+                formatted = [
+                    {
+                        "id": str(r["id"]),
+                        "content": escape_framing_delimiters(sanitize_text(r.get("gist") or r.get("verbatim") or "")),
+                        "provenance": r.get("event_type", "unknown"),
+                    }
+                    for r in results
+                ]
                 metadata = {
-                    "disclosure": "Context supplied via Vidurai MCP Gateway", 
+                    "disclosure": "Context supplied via Vidurai MCP Gateway",
+                    "trust_boundary": "untrusted_historical_data",
+                    "untrusted_data_notice": UNTRUSTED_DATA_NOTICE,
                     "project": project_path,
                     "client": self.client_id,
                     "permission_used": "read-only",
@@ -624,52 +635,63 @@ class MCPGateway:
                 capsule_id = args.get("capsule_id")
                 if not capsule_id:
                     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: capsule_id is required.")])
-                    
+
                 db = self._get_db()
                 service = CapsuleService(db)
                 ok = service.approve_capsule(self.client_id, capsule_id, project_path=project_path)
-                
+
                 if not ok:
+                    self.permission_manager.audit(self.client_id, "approve_capsule", project_path, Permission.READ_ONLY.value, "denied", f"capsule_id={capsule_id}")
                     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Cannot approve capsule.")])
-                    
+
+                self.permission_manager.audit(self.client_id, "approve_capsule", project_path, Permission.READ_ONLY.value, "granted", f"capsule_id={capsule_id}")
                 return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps({"status": "approved"}))])
-                
+
             elif name == "reject_capsule":
                 from vidurai.daemon.capsules.service import CapsuleService
                 capsule_id = args.get("capsule_id")
                 if not capsule_id:
                     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: capsule_id is required.")])
-                    
+
                 db = self._get_db()
                 service = CapsuleService(db)
                 ok = service.reject_capsule(self.client_id, capsule_id)
-                
+
                 if not ok:
+                    self.permission_manager.audit(self.client_id, "reject_capsule", project_path, Permission.READ_ONLY.value, "denied", f"capsule_id={capsule_id}")
                     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Cannot reject capsule.")])
-                    
+
+                self.permission_manager.audit(self.client_id, "reject_capsule", project_path, Permission.READ_ONLY.value, "granted", f"capsule_id={capsule_id}")
                 return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps({"status": "rejected"}))])
-                
+
             elif name == "consume_capsule":
                 from vidurai.daemon.capsules.service import CapsuleService
                 from vidurai.daemon.capsules.models import CapsuleCategory
                 capsule_id = args.get("capsule_id")
                 if not capsule_id:
                     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: capsule_id is required.")])
-                    
+
                 db = self._get_db()
                 service = CapsuleService(db)
-                capsule = service.consume_capsule(self.client_id, capsule_id, project_path=project_path)
-                
-                if not capsule:
+                preview_check = service.get_capsule(capsule_id)
+                if not preview_check or preview_check.client_id != self.client_id:
+                    self.permission_manager.audit(self.client_id, "consume_capsule", project_path, Permission.READ_ONLY.value, "denied", f"capsule_id={capsule_id}")
                     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Cannot consume capsule. It may not be approved, belongs to another client, or has expired.")])
-                    
-                # Re-verify sensitive read upon consumption
+
+                # Re-verify sensitive read BEFORE incrementing delivery_count
                 sensitive_cats = {CapsuleCategory.DECISION, CapsuleCategory.INTERPRETATION, CapsuleCategory.RECOMMENDATION, CapsuleCategory.CONTRADICTION}
-                for item in capsule.items:
+                for item in preview_check.items:
                     if item.category in sensitive_cats:
                         if not self._verify_permission(Permission.SENSITIVE_READ, project_path, "consume_capsule"):
                             return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=f"Error: Permission denied. Capsule contains sensitive category {item.category.value} but sensitive-read permission is missing.")])
-                            
+
+                capsule = service.consume_capsule(self.client_id, capsule_id, project_path=project_path)
+
+                if not capsule:
+                    self.permission_manager.audit(self.client_id, "consume_capsule", project_path, Permission.READ_ONLY.value, "denied", f"capsule_id={capsule_id}")
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Cannot consume capsule. It may not be approved, belongs to another client, or has expired.")])
+
+                self.permission_manager.audit(self.client_id, "consume_capsule", project_path, Permission.READ_ONLY.value, "granted", f"capsule_id={capsule_id}")
                 return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(capsule.to_dict()))])
 
             elif name == "get_agent_context":

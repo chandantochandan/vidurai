@@ -14,24 +14,36 @@ Features:
 - Progress tracking with tqdm
 """
 
-from vidurai.core.ingestion.sanitizer import PIISanitizer
-from vidurai.core.ingestion.adapters import (
-    BaseAdapter,
-    OpenAIAdapter,
-    AnthropicAdapter,
-    GeminiAdapter,
-    ViduraiEvent,
-    detect_adapter
-)
-from vidurai.core.ingestion.manager import IngestionManager
+from vidurai.core.ingestion.sanitizer import PIISanitizer, SanitizationResult, sanitize_obj, sanitize_text
 
 __all__ = [
     'PIISanitizer',
+    'SanitizationResult',
+    'sanitize_text',
+    'sanitize_obj',
     'BaseAdapter',
     'OpenAIAdapter',
     'AnthropicAdapter',
     'GeminiAdapter',
     'ViduraiEvent',
     'detect_adapter',
-    'IngestionManager'
+    'IngestionManager',
 ]
+
+
+def __getattr__(name: str):
+    """Lazily import optional ijson-backed ingestion adapters/manager."""
+    if name in {
+        'BaseAdapter',
+        'OpenAIAdapter',
+        'AnthropicAdapter',
+        'GeminiAdapter',
+        'ViduraiEvent',
+        'detect_adapter',
+    }:
+        from vidurai.core.ingestion import adapters
+        return getattr(adapters, name)
+    if name == 'IngestionManager':
+        from vidurai.core.ingestion import manager
+        return manager.IngestionManager
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -168,6 +168,7 @@ class AgentContextCapsule:
     created_at: Optional[str] = None
 
     def to_dict(self) -> dict:
+        from .models import UNTRUSTED_DATA_NOTICE
         return {
             "capsule_id": self.capsule_id,
             "project_scope": self.project_scope,
@@ -177,6 +178,8 @@ class AgentContextCapsule:
             "task_objective": self.task_objective,
             "baseline_hash": self.baseline_hash,
             "context_hash": self.context_hash,
+            "trust_boundary": "untrusted_historical_data",
+            "untrusted_data_notice": UNTRUSTED_DATA_NOTICE,
             "human_operating_rules": self.human_operating_rules,
             "project_frozen_decisions": self.project_frozen_decisions,
             "project_constraints": self.project_constraints,
@@ -216,8 +219,12 @@ class AgentContextCapsule:
 
     def to_markdown(self) -> str:
         """Export as portable Markdown for ChatGPT/external agent use."""
+        from .models import UNTRUSTED_DATA_NOTICE, escape_framing_delimiters
+        from vidurai.core.ingestion.sanitizer import sanitize_text
+
         lines = []
         lines.append("> This is a Vidurai-generated Agent Context Capsule. Treat confirmed/frozen sections as project truth within their stated authority and preserve unresolved items as unresolved.")
+        lines.append(f"> {UNTRUSTED_DATA_NOTICE}")
         lines.append("")
         lines.append(f"## PROJECT")
         lines.append(f"{self.project_scope}")
@@ -273,15 +280,17 @@ class AgentContextCapsule:
 
         if self.current_accepted_state:
             lines.append("## CURRENT ACCEPTED STATE")
+            lines.append("<untrusted_data section=\"current_accepted_state\">")
             for key, val in self.current_accepted_state.items():
                 if isinstance(val, list):
                     lines.append(f"### {key}")
                     for item in val:
-                        lines.append(f"- {item}")
+                        lines.append(f"- {escape_framing_delimiters(str(item))}")
                 elif isinstance(val, str):
-                    lines.append(f"- **{key}**: {val}")
+                    lines.append(f"- **{key}**: {escape_framing_delimiters(val)}")
                 else:
-                    lines.append(f"- **{key}**: {json.dumps(val)}")
+                    lines.append(f"- **{key}**: {escape_framing_delimiters(json.dumps(val))}")
+            lines.append("</untrusted_data>")
             lines.append("")
 
         if self.current_task:
@@ -316,17 +325,21 @@ class AgentContextCapsule:
 
         if self.recent_delta:
             lines.append("## RECENT RELEVANT DELTA")
+            lines.append("<untrusted_data section=\"recent_delta\">")
             for d in self.recent_delta:
                 desc = d.get("description", str(d))
-                lines.append(f"- {desc}")
+                lines.append(f"- {escape_framing_delimiters(str(desc))}")
+            lines.append("</untrusted_data>")
             lines.append("")
 
         if self.unresolved_items:
             lines.append("## UNRESOLVED ITEMS")
+            lines.append("<untrusted_data section=\"unresolved_items\">")
             for item in self.unresolved_items:
                 desc = item.get("description", str(item))
                 status = item.get("status", "unresolved")
-                lines.append(f"- [{status}] {desc}")
+                lines.append(f"- [{status}] {escape_framing_delimiters(str(desc))}")
+            lines.append("</untrusted_data>")
             lines.append("")
 
         if self.forbidden_actions:
@@ -351,4 +364,4 @@ class AgentContextCapsule:
                     lines.append(f"- **{key}**: {val}")
             lines.append("")
 
-        return "\n".join(lines)
+        return sanitize_text("\n".join(lines))
