@@ -300,6 +300,52 @@ class MCPGateway:
             types.Tool(name="get_pending_handoffs", description="Get pending handoffs for an assigned role.", inputSchema={"type":"object","properties":{"project_path":{"type":"string"},"role":{"type":"string"}},"required":["project_path","role"]}),
             types.Tool(name="submit_review_report", description="Submit a reviewer result for a ready Work Completion handoff.", inputSchema={"type":"object","properties":{"project_path":{"type":"string"},"session_id":{"type":"string"},"handoff_id":{"type":"string"},"review":{"type":"object"}},"required":["project_path","session_id","handoff_id","review"]}),
             types.Tool(name="acknowledge_handoff", description="Record delivery of an assigned handoff; report-work/report-review may acknowledge only their own role-bound handoff.", inputSchema={"type": "object", "properties": {"project_path": {"type": "string"}, "handoff_id": {"type": "string"}, "session_id": {"type": "string"}}, "required": ["project_path", "handoff_id", "session_id"]}),
+            types.Tool(
+                name="get_project_brief",
+                description="Get the unified Project Continuity Brief (state, tasks, decisions, blockers, contradictions, handoffs, drag advisories, next steps).",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_path": {"type": "string"},
+                        "branch": {"type": "string"},
+                        "budget": {"type": "string", "enum": ["small", "medium", "large"]},
+                        "use_local_ai": {"type": "boolean"},
+                    },
+                    "required": ["project_path"],
+                },
+            ),
+            types.Tool(
+                name="list_project_decisions",
+                description="List structured project ADR decisions (active by default).",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_path": {"type": "string"},
+                        "include_superseded": {"type": "boolean"},
+                        "scope": {"type": "string"},
+                    },
+                    "required": ["project_path"],
+                },
+            ),
+            types.Tool(
+                name="record_project_decision",
+                description="Record a governed project ADR decision (enforces epistemic firewall; requires memory-mutation).",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_path": {"type": "string"},
+                        "statement": {"type": "string"},
+                        "rationale": {"type": "string"},
+                        "alternatives_rejected": {"type": "array", "items": {"type": "string"}},
+                        "scope": {"type": "string"},
+                        "reconsider_when": {"type": "string"},
+                        "evidence_ids": {"type": "array", "items": {"type": "string"}},
+                        "supersedes_id": {"type": "integer"},
+                        "human_confirmed": {"type": "boolean"},
+                    },
+                    "required": ["project_path", "statement", "rationale"],
+                },
+            ),
         ])
         return types.ListToolsResult(tools=tools)
 
@@ -340,7 +386,8 @@ class MCPGateway:
             "acknowledge_context",
             "get_project_operating_contract",
             "get_agent_capability_contract", "get_current_project_state", "get_current_task",
-            "get_agent_session", "get_handoff", "get_project_drag_findings", "get_task_drag_assessment", "get_task_health", "get_active_drag_advisories", "submit_work_report", "submit_review_report", "get_my_assignment", "get_pending_handoffs", "acknowledge_handoff", "establish_reviewer_session"
+            "get_agent_session", "get_handoff", "get_project_drag_findings", "get_task_drag_assessment", "get_task_health", "get_active_drag_advisories", "submit_work_report", "submit_review_report", "get_my_assignment", "get_pending_handoffs", "acknowledge_handoff", "establish_reviewer_session",
+            "get_project_brief", "list_project_decisions", "record_project_decision",
         }
 
         if name not in contract_tools and not project_path.startswith("/"):
@@ -827,6 +874,63 @@ class MCPGateway:
                 if ver:
                     result["content"] = ver.content
                 return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(result))])
+
+            elif name == "get_project_brief":
+                from vidurai.daemon.project_intelligence.brief import ProjectIntelligenceService
+                if not self._verify_permission(Permission.READ_ONLY, project_path, "get_project_brief"):
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
+                brief = ProjectIntelligenceService(self._get_db()).get_project_brief(
+                    project_path=project_path,
+                    branch=args.get("branch"),
+                    budget=args.get("budget") or "medium",
+                    use_local_ai=bool(args.get("use_local_ai", False)),
+                )
+                return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(brief.to_dict()))])
+
+            elif name == "list_project_decisions":
+                from vidurai.daemon.project_intelligence.decisions import DecisionRegistry
+                if not self._verify_permission(Permission.READ_ONLY, project_path, "list_project_decisions"):
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
+                decs = DecisionRegistry(self._get_db()).list_decisions(
+                    project_path=project_path,
+                    include_superseded=bool(args.get("include_superseded", False)),
+                    scope=args.get("scope"),
+                )
+                return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps({"decisions": [d.to_dict() for d in decs]}))])
+
+            elif name == "record_project_decision":
+                from vidurai.daemon.project_intelligence.decisions import DecisionRegistry
+                from vidurai.storage.database import EpistemicViolationError
+                if not self._verify_permission(Permission.MEMORY_MUTATION, project_path, "record_project_decision"):
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
+                statement = args.get("statement")
+                rationale = args.get("rationale", "")
+                if not statement:
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: statement is required.")])
+                try:
+                    dec = DecisionRegistry(self._get_db()).record_decision(
+                        project_path=project_path,
+                        statement=statement,
+                        rationale=rationale,
+                        alternatives_rejected=args.get("alternatives_rejected"),
+                        scope=args.get("scope") or "architecture",
+                        reconsider_when=args.get("reconsider_when"),
+                        evidence_ids=args.get("evidence_ids"),
+                        supersedes_id=args.get("supersedes_id"),
+                        human_confirmed=bool(args.get("human_confirmed", False)),
+                        client_id=self.client_id,
+                    )
+                    self.permission_manager.audit(
+                        self.client_id, "record_project_decision", project_path,
+                        Permission.MEMORY_MUTATION.value, "granted", f"decision_id={dec.decision_id}"
+                    )
+                    return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(dec.to_dict()))])
+                except (EpistemicViolationError, ValueError) as e:
+                    self.permission_manager.audit(
+                        self.client_id, "record_project_decision", project_path,
+                        Permission.MEMORY_MUTATION.value, "denied", str(e)
+                    )
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=f"Error: {e}")])
 
             else:
                 return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=f"Error: Unknown tool '{name}'.")])

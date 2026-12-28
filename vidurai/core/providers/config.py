@@ -38,6 +38,7 @@ class LocalInferenceConfig(BaseModel):
     timeout_seconds: float = Field(default=30.0, gt=0.0)
     max_memory_percent: float = Field(default=85.0, gt=0.0, le=100.0)
     max_swap_percent: float = Field(default=75.0, gt=0.0, le=100.0)
+    min_swap_used_gb: float = Field(default=4.0, ge=0.0)
     max_concurrency: int = Field(default=1, ge=1)
     max_queue_size: int = Field(default=8, ge=1)
 
@@ -89,5 +90,13 @@ class LocalInferenceConfig(BaseModel):
             "base_url": os.getenv("VIDURAI_LLM_BASE_URL", "http://127.0.0.1:1234/v1"),
             "model": os.getenv("VIDURAI_LLM_MODEL", "auto"),
         }
+        for env_key, field_name in (
+            ("VIDURAI_LLM_MAX_MEMORY_PERCENT", "max_memory_percent"),
+            ("VIDURAI_LLM_MAX_SWAP_PERCENT", "max_swap_percent"),
+            ("VIDURAI_LLM_MIN_SWAP_USED_GB", "min_swap_used_gb"),
+        ):
+            raw = os.getenv(env_key)
+            if raw is not None and raw.strip():
+                data[field_name] = float(raw.strip())
         data.update(overrides)
         return cls(**data)

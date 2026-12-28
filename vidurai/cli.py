@@ -2520,7 +2520,12 @@ def ai_status():
 
     config = LocalInferenceConfig.from_env()
     scheduler = InferenceScheduler(config)
-    ok_res, ram_pct, swap_pct, cb_state = scheduler.check_resources()
+    snap = scheduler.get_resource_snapshot()
+    ram_pct = float(snap["ram_percent"])
+    swap_pct = float(snap["swap_percent"])
+    swap_used_gb = snap["swap_used_gb"]
+    swap_total_gb = snap["swap_total_gb"]
+    cb_state = str(snap["state"])
 
     routing_policy = "LOCAL_ONLY" if not config.allow_cloud_fallback else "CLOUD_ALLOWED"
     click.echo(f"Provider base_url: {config.base_url}")
@@ -2543,8 +2548,117 @@ def ai_status():
             click.echo(f"Reachability:      unavailable ({hs.error or 'unreachable'})")
 
     click.echo(f"Host RAM:          {ram_pct:.1f}% (limit {config.max_memory_percent:.1f}%)")
-    click.echo(f"Host Swap:         {swap_pct:.1f}% (limit {config.max_swap_percent:.1f}%)")
+    if swap_used_gb is not None and swap_total_gb is not None:
+        click.echo(
+            f"Host Swap:         {swap_pct:.1f}% ({swap_used_gb:.2f}/{swap_total_gb:.2f} GB; "
+            f"limit >{config.max_swap_percent:.1f}% & >={config.min_swap_used_gb:.1f} GB)"
+        )
+    else:
+        click.echo(f"Host Swap:         {swap_pct:.1f}% (limit >{config.max_swap_percent:.1f}%)")
     click.echo(f"Circuit breaker:   {cb_state}")
+
+
+@cli.command("resume")
+@click.option("--path", "project_path", default=".", help="Project path (default: current directory)")
+@click.option("--branch", default=None, help="Optional branch filter")
+@click.option("--budget", type=click.Choice(["small", "medium", "large"]), default="medium", help="ContextCompiler budget tier")
+@click.option("--ai", "use_local_ai", is_flag=True, default=False, help="Enable optional local AI enrichment (falls back deterministically)")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Output machine-readable JSON")
+def resume_cmd(project_path, branch, budget, use_local_ai, as_json):
+    """Generate a Project Continuity Brief to resume work instantly (V-PROJ-01)."""
+    from vidurai.daemon.project_intelligence.brief import ProjectIntelligenceService
+    from vidurai.storage.database import MemoryDatabase
+
+    resolved_path = os.path.abspath(project_path)
+    db = MemoryDatabase()
+    try:
+        brief = ProjectIntelligenceService(db).get_project_brief(
+            resolved_path,
+            branch=branch,
+            budget=budget,
+            use_local_ai=use_local_ai,
+        )
+    finally:
+        db.close()
+
+    if as_json:
+        click.echo(json.dumps(brief.to_dict(), indent=2, ensure_ascii=False))
+    else:
+        click.echo(brief.to_markdown())
+
+
+@cli.command("decide")
+@click.argument("statement")
+@click.option("--path", "project_path", default=".", help="Project path (default: current directory)")
+@click.option("--rationale", required=True, help="Why this decision was made")
+@click.option("--rejected", default="", help="Comma-separated alternatives rejected")
+@click.option("--scope", default="architecture", help="Decision scope (e.g., architecture, storage, workflow)")
+@click.option("--reconsider", default=None, help="Condition under which to reconsider")
+@click.option("--evidence", default="", help="Comma-separated evidence/source IDs")
+@click.option("--supersedes", type=int, default=None, help="Prior decision ID superseded by this decision")
+@click.option("--confirmed", is_flag=True, default=False, help="Mark decision as explicitly human-confirmed")
+def decide_cmd(project_path, statement, rationale, rejected, scope, reconsider, evidence, supersedes, confirmed):
+    """Record a structured ADR decision on schema v15 (V-PROJ-01)."""
+    from vidurai.daemon.project_intelligence.decisions import DecisionRegistry
+    from vidurai.storage.database import EpistemicViolationError, MemoryDatabase
+
+    resolved_path = os.path.abspath(project_path)
+    rejected_list = [x.strip() for x in rejected.split(",") if x.strip()]
+    evidence_list = [x.strip() for x in evidence.split(",") if x.strip()]
+    db = MemoryDatabase()
+    try:
+        dec = DecisionRegistry(db).record_decision(
+            project_path=resolved_path,
+            statement=statement,
+            rationale=rationale,
+            alternatives_rejected=rejected_list,
+            scope=scope,
+            reconsider_when=reconsider,
+            evidence_ids=evidence_list,
+            human_confirmed=confirmed,
+            supersedes_id=supersedes,
+            client_id="cli",
+        )
+    except EpistemicViolationError as e:
+        click.echo(f"Blocked by epistemic firewall: {e}", err=True)
+        sys.exit(1)
+    except ValueError as e:
+        click.echo(f"Error: {e}", err=True)
+        sys.exit(1)
+    finally:
+        db.close()
+
+    click.echo(json.dumps(dec.to_dict(), indent=2, ensure_ascii=False))
+
+
+@cli.command("decisions")
+@click.option("--path", "project_path", default=".", help="Project path (default: current directory)")
+@click.option("--all", "include_all", is_flag=True, default=False, help="Include superseded decisions")
+@click.option("--scope", default=None, help="Filter by decision scope")
+def decisions_cmd(project_path, include_all, scope):
+    """List structured project decisions (active by default; V-PROJ-01)."""
+    from vidurai.daemon.project_intelligence.decisions import DecisionRegistry
+    from vidurai.storage.database import MemoryDatabase
+
+    resolved_path = os.path.abspath(project_path)
+    db = MemoryDatabase()
+    try:
+        decs = DecisionRegistry(db).list_decisions(
+            resolved_path,
+            include_superseded=include_all,
+            scope=scope,
+        )
+    finally:
+        db.close()
+
+    if not decs:
+        click.echo("No decisions recorded for this project.")
+        return
+    for d in decs:
+        sup = f" -> superseded_by #{d.superseded_by}" if d.superseded_by else ""
+        click.echo(f"[#{d.decision_id}] [{d.confirmation_status}] ({d.scope}) {d.statement}{sup}")
+        if d.rationale:
+            click.echo(f"    Rationale: {d.rationale}")
 
 
 if __name__ == '__main__':

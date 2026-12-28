@@ -27,14 +27,22 @@ from vidurai.core.providers.config import LocalInferenceConfig
 T = TypeVar("T")
 
 
-def default_resource_sampler() -> Tuple[float, float]:
-    """Return (ram_percent, swap_percent) using psutil."""
+_BYTES_PER_GB = 1024.0 ** 3
+
+
+def default_resource_sampler() -> Tuple[float, float, float, float]:
+    """Return (ram_percent, swap_percent, swap_used_gb, swap_total_gb) using psutil."""
     ram_pct = float(psutil.virtual_memory().percent)
     try:
-        swap_pct = float(psutil.swap_memory().percent)
+        sw = psutil.swap_memory()
+        swap_pct = float(sw.percent)
+        swap_used_gb = float(sw.used) / _BYTES_PER_GB
+        swap_total_gb = float(sw.total) / _BYTES_PER_GB
     except Exception:
         swap_pct = 0.0
-    return ram_pct, swap_pct
+        swap_used_gb = 0.0
+        swap_total_gb = 0.0
+    return ram_pct, swap_pct, swap_used_gb, swap_total_gb
 
 
 @dataclass
@@ -81,15 +89,39 @@ class InferenceScheduler:
         self._in_flight_or_queued = 0
         self.telemetry = SchedulerTelemetry()
 
+    def _sample_resources(self) -> Tuple[float, float, Optional[float], Optional[float]]:
+        sample = self._sampler()
+        if len(sample) >= 4:
+            return float(sample[0]), float(sample[1]), float(sample[2]), float(sample[3])
+        if len(sample) == 3:
+            return float(sample[0]), float(sample[1]), float(sample[2]), None
+        return float(sample[0]), float(sample[1]), None, None
+
+    def get_resource_snapshot(self) -> Dict[str, object]:
+        """Return full calibrated host memory/swap snapshot including GB values."""
+        ram_pct, swap_pct, swap_used_gb, swap_total_gb = self._sample_resources()
+        ram_pressure = ram_pct > self.config.max_memory_percent
+        swap_pressure = swap_pct > self.config.max_swap_percent and (
+            swap_used_gb is None or swap_used_gb >= self.config.min_swap_used_gb
+        )
+        ok = not (ram_pressure or swap_pressure)
+        return {
+            "ok": ok,
+            "ram_percent": ram_pct,
+            "swap_percent": swap_pct,
+            "swap_used_gb": swap_used_gb,
+            "swap_total_gb": swap_total_gb,
+            "min_swap_used_gb": self.config.min_swap_used_gb,
+            "state": "READY" if ok else "PAUSED_PRESSURE",
+        }
+
     def check_resources(self) -> Tuple[bool, float, float, str]:
         """
-        Inspect host RAM/swap against configured limits.
+        Inspect host RAM/swap against configured limits (macOS dynamic swap calibrated).
         Returns (ok, ram_pct, swap_pct, state).
         """
-        ram_pct, swap_pct = self._sampler()
-        if ram_pct >= self.config.max_memory_percent or swap_pct >= self.config.max_swap_percent:
-            return False, ram_pct, swap_pct, "PAUSED_PRESSURE"
-        return True, ram_pct, swap_pct, "READY"
+        snap = self.get_resource_snapshot()
+        return bool(snap["ok"]), float(snap["ram_percent"]), float(snap["swap_percent"]), str(snap["state"])
 
     def check_routing_policy(self, is_local: bool) -> None:
         if not is_local and not self.config.allow_cloud_fallback:
@@ -113,13 +145,19 @@ class InferenceScheduler:
         """
         self.check_routing_policy(is_local)
 
-        ok, ram_pct, swap_pct, _ = self.check_resources()
-        if not ok:
+        snap = self.get_resource_snapshot()
+        if not snap["ok"]:
             with self._queue_lock:
                 self.telemetry.jobs_skipped_pressure += 1
+            swap_detail = (
+                f"Swap={snap['swap_percent']:.1f}% ({snap['swap_used_gb']:.2f} GB used, "
+                f"limit {self.config.max_swap_percent:.1f}% & >={self.config.min_swap_used_gb:.1f} GB)"
+                if snap["swap_used_gb"] is not None
+                else f"Swap={snap['swap_percent']:.1f}% (limit {self.config.max_swap_percent:.1f}%)"
+            )
             raise ResourcePressureError(
-                f"MEMORY_PRESSURE: RAM={ram_pct:.1f}% (limit {self.config.max_memory_percent:.1f}%), "
-                f"Swap={swap_pct:.1f}% (limit {self.config.max_swap_percent:.1f}%)"
+                f"MEMORY_PRESSURE: RAM={snap['ram_percent']:.1f}% (limit {self.config.max_memory_percent:.1f}%), "
+                f"{swap_detail}"
             )
 
         with self._queue_lock:
