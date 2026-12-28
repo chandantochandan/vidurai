@@ -2511,5 +2511,41 @@ def intelligence_ask(project, role, task):
         click.echo(f"Inference Failed: {e}", err=True)
         sys.exit(1)
 
+@cli.command("ai-status")
+def ai_status():
+    """Show read-only status of the local intelligence runtime (V-AI-01)."""
+    from vidurai.core.providers.config import LocalInferenceConfig
+    from vidurai.core.providers.openai_compatible import OpenAICompatibleLocalProvider
+    from vidurai.core.providers.scheduler import InferenceScheduler
+
+    config = LocalInferenceConfig.from_env()
+    scheduler = InferenceScheduler(config)
+    ok_res, ram_pct, swap_pct, cb_state = scheduler.check_resources()
+
+    routing_policy = "LOCAL_ONLY" if not config.allow_cloud_fallback else "CLOUD_ALLOWED"
+    click.echo(f"Provider base_url: {config.base_url}")
+    click.echo(f"Configured model:  {config.resolved_model_preference()}")
+    click.echo(f"Enabled:           {config.enabled}")
+    click.echo(f"Routing policy:    {routing_policy}")
+
+    if not config.enabled:
+        click.echo("Reachability:      disabled")
+    elif not config.validate_local_binding():
+        click.echo("Reachability:      unavailable (non-loopback URL blocked)")
+    else:
+        provider = OpenAICompatibleLocalProvider(config)
+        hs = provider.health_check(timeout=3.0)
+        if hs.available:
+            models_str = ", ".join(hs.models) if hs.models else "(none reported)"
+            click.echo(f"Reachability:      available (latency: {hs.latency_ms:.1f} ms)")
+            click.echo(f"Discovered models: {models_str}")
+        else:
+            click.echo(f"Reachability:      unavailable ({hs.error or 'unreachable'})")
+
+    click.echo(f"Host RAM:          {ram_pct:.1f}% (limit {config.max_memory_percent:.1f}%)")
+    click.echo(f"Host Swap:         {swap_pct:.1f}% (limit {config.max_swap_percent:.1f}%)")
+    click.echo(f"Circuit breaker:   {cb_state}")
+
+
 if __name__ == '__main__':
     cli()
