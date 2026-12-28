@@ -34,7 +34,7 @@ export default function Home(): ReactNode {
   return (
     <Layout
       title={`${siteConfig.title}`}
-      description="Intelligent memory management for AI coding assistants. 59% token reduction, 90% time savings. Python SDK + VS Code Extension.">
+      description="Vidurai v3.0.0-beta.1: local-first context intelligence, structured ADR decisions, 31-tool permissioned MCP gateway, and reversible Vismriti 3.0 archival.">
       <HomepageHeader />
       <main>
         <HomepageFeatures />

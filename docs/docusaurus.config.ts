@@ -4,7 +4,7 @@ import type * as Preset from '@docusaurus/preset-classic';
 
 const config: Config = {
   title: 'Vidurai Documentation',
-  tagline: 'Intelligent Memory for AI Coding Assistants',
+  tagline: 'Local-First Context Intelligence & Governance Platform (v3.0.0-beta.1)',
   favicon: 'favicon.ico',
 
   url: 'https://docs.vidurai.ai',
@@ -27,7 +27,7 @@ const config: Config = {
       {
         docs: {
           sidebarPath: './sidebars.ts',
-          editUrl: 'https://github.com/chandantochandan/vidurai-docs/tree/main/',
+          editUrl: 'https://github.com/chandantochandan/vidurai/tree/main/docs/',
         },
         blog: false,
         theme: {
@@ -50,7 +50,7 @@ const config: Config = {
           type: 'docSidebar',
           sidebarId: 'tutorialSidebar',
           position: 'left',
-          label: 'SDK Docs',
+          label: 'Docs',
         },
         {
           href: 'https://pypi.org/project/vidurai/',

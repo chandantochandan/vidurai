@@ -2,66 +2,30 @@
 sidebar_position: 1
 ---
 
-# Getting Started
+# Getting Started Guide
 
-A practical guide to using Vidurai in your projects.
+Follow the canonical `v3.0.0-beta.1` developer workflow:
 
-## Basic Setup
+```bash
+# 1. Install (Python 3.12, zero optional extras)
+pipx install vidurai
 
-```python
-from vidurai import Vidurai
+# 2. Initialize & verify local store
+vidurai init --path .
+vidurai doctor --path .
 
-# Initialize with defaults
-memory = Vidurai()
+# 3. Record a confirmed ADR decision
+vidurai decide "Use SQLite WAL + FTS5" --rationale "Local-first reliability" --confirmed
 
-# Store a memory
-memory.store("User prefers dark mode interface")
+# 4. Resume project context deterministically
+vidurai resume --path .
 
-# Recall memories
-results = memory.recall("interface preferences")
-print(results)
+# 5. Preview & run Vismriti 3.0 memory hygiene
+vidurai hygiene --path .
+vidurai hygiene --path . --apply
+
+# 6. Create a safe WAL-snapshot backup
+vidurai backup
 ```
 
-## Understanding Memory Flow
-
-1. **Store:** Add new information
-2. **Compress:** Automatic when tokens exceed limits
-3. **Recall:** Retrieve relevant information
-4. **Decay:** Gradual importance reduction over time
-
-## Common Patterns
-
-### Pattern 1: User Preferences
-```python
-# Store user preferences
-memory.store("User works as a Python developer", importance=0.9)
-memory.store("User prefers type hints in code", importance=0.8)
-
-# Recall when generating code
-prefs = memory.recall("coding preferences")
-```
-
-### Pattern 2: Conversation Context
-```python
-# Store conversation turns
-for msg in conversation:
-    memory.store(f"{msg['role']}: {msg['content']}")
-
-# Get relevant context
-context = memory.recall(query="project requirements", limit=5)
-```
-
-### Pattern 3: Knowledge Base
-```python
-# Store permanent knowledge in Vijnanamaya Kosha
-memory.store(
-    "Company coding standards: Use black formatter, pytest for tests",
-    importance=1.0  # Never forgotten
-)
-```
-
-## Next Steps
-
-- Learn about [Memory Management](./memory-management.md)
-- Explore [Compression Strategies](./compression-strategies.md)
-- Check [Troubleshooting](./troubleshooting.md) for common issues
+For agent integration, register `vidurai mcp-gateway` (31-tool stdio MCP server) in your MCP client config—see [Quick Start](../quickstart.md).

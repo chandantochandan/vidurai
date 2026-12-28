@@ -4,99 +4,43 @@ sidebar_position: 2
 
 # Installation
 
-Install Vidurai in your project with your preferred package manager.
+Vidurai `v3.0.0-beta.1` (`3.0.0b1`) requires **Python 3.12** (`>=3.12,<3.13`) and works with **zero optional extras**.
 
-## Prerequisites
+## Recommended Install (`pipx`)
 
-- **Python**: 3.8 or later
-- **pip**: Latest version recommended
-
-## Installation Methods
-
-### Using pip (Recommended)
 ```bash
-pip install vidurai
+pipx install vidurai
+vidurai --version
 ```
 
-### Using pip with virtual environment
+## Standard `pip` or Source Install
+
 ```bash
-# Create virtual environment
-python -m venv venv
-
-# Activate it
-source venv/bin/activate  # On Linux/Mac
-# OR
-venv\Scripts\activate  # On Windows
-
-# Install Vidurai
+# From PyPI
 pip install vidurai
-```
 
-### From Source (Development)
-```bash
-# Clone the repository
+# Or editable install from source
 git clone https://github.com/chandantochandan/vidurai.git
 cd vidurai
-
-# Install in editable mode
 pip install -e .
 ```
 
+## Optional Extras
+
+Install optional extras only if you need them:
+
+| Extra | Command | Purpose |
+| :--- | :--- | :--- |
+| `local-embeddings` | `pip install "vidurai[local-embeddings]"` | Optional `sentence-transformers` + `sqlite-vec` semantic boost for `ContextCompiler` |
+| `archival` | `pip install "vidurai[archival]"` | Optional Parquet / DuckDB archival dependencies |
+| `ingestion` | `pip install "vidurai[ingestion]"` | Optional `ijson` streaming ingestion parser |
+| `ai` | `pip install "vidurai[ai]"` | Optional cloud SDK / tokenizer packages (not used in default `LOCAL_ONLY` mode) |
+
 ## Verify Installation
 
-Create a simple test file to verify the installation:
-```python
-# test_vidurai.py
-from vidurai import Vidurai
-
-# Initialize Vidurai
-memory = Vidurai()
-
-print("✅ Vidurai installed successfully!")
-print(f"Version: {memory.__version__}")
-```
-
-Run it:
 ```bash
-python test_vidurai.py
+vidurai init --path .
+vidurai doctor --path .
 ```
 
-If you see "✅ Vidurai installed successfully!" - you're ready to go!
-
-## Dependencies
-
-Vidurai automatically installs these dependencies:
-
-- **numpy**: Numerical operations
-- **sentence-transformers**: Semantic embeddings
-- **chromadb**: Vector database
-- **pydantic**: Data validation
-
-## Troubleshooting
-
-### Import Error
-
-If you get `ModuleNotFoundError: No module named 'vidurai'`:
-
-1. Verify Python version: `python --version`
-2. Check pip installation: `pip list | grep vidurai`
-3. Reinstall: `pip install --upgrade --force-reinstall vidurai`
-
-### Permission Errors
-
-On Linux/Mac, if you get permission errors:
-```bash
-pip install --user vidurai
-```
-
-Or use a virtual environment (recommended).
-
-## Next Steps
-
-- [Quick Start Guide](./quickstart) - Build your first memory-enabled agent
-- [Configuration](./configuration) - Customize Vidurai for your needs
-- [API Reference](./api-reference) - Explore all available methods
-
----
-
-Need help? Join our [Discord community](https://discord.gg/DHdgS8eA)!
+`vidurai doctor` checks Python 3.12, `$VIDURAI_HOME`, core preflight (SQLite WAL + schema v15), FTS5 health, `PIISanitizer`, optional local AI runtime reachability + RAM/swap breaker, and installed extras. It exits `0` when all core checks pass—even if no local LLM server is running.

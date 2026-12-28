@@ -20,83 +20,88 @@ export default function Home() {
         <Section className="bg-bg-deep">
           <div className="text-center max-w-4xl mx-auto">
             <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold mb-8 sm:mb-12 text-balance">
-              AI is powerful. Humans are brilliant.{' '}
-              <span className="text-vidurai-purple">The bridge between them is broken.</span>
+              Stop re-explaining your project{' '}
+              <span className="text-vidurai-purple">to every new AI session.</span>
             </h2>
 
             <div className="text-left space-y-6 text-base sm:text-lg lg:text-xl text-slate-400 leading-relaxed">
-              <p>Humans over-explain.<br />AIs hallucinate.<br />Context gets scattered across terminals, files, logs, and browsers.</p>
+              <p>
+                Every time you switch between coding agents or open a new session, context resets.
+                Architectural decisions get forgotten, superseded ideas come back as suggestions,
+                and noisy terminal logs drown out the real blocker.
+              </p>
 
-              <p className="pt-4">Every time you ask an AI for help, you repeat the same explanations:</p>
-
-              <ul className="space-y-3 pl-6 list-disc list-inside">
-                <li>What you just ran in your terminal</li>
-                <li>Which file you just changed</li>
-                <li>When the error started</li>
-                <li>What environment you're in</li>
-              </ul>
-
-              <p className="pt-6 text-xl sm:text-2xl text-white font-semibold">
-                Vidurai doesn't just store everything.
+              <p className="pt-4 text-xl sm:text-2xl text-white font-semibold">
+                Vidurai compiles governed project continuity locally in <code className="text-vidurai-purple">~/.vidurai</code>.
               </p>
 
               <p className="text-vidurai-purple text-lg sm:text-xl font-medium">
-                It understands what matters — and forgets what doesn't.
+                Confirmed decisions stay protected. Routine noise is consolidated and reversibly archived.
               </p>
             </div>
           </div>
         </Section>
 
-        {/* What Vidurai Does */}
+        {/* Core Capabilities */}
         <Section className="bg-black">
           <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold mb-12 sm:mb-16 text-center">
-            What Vidurai actually does
+            Built for governed multi-agent continuity
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-8">
-            <StepCard number="1" title="Watches your real work (locally)">
-              <p className="mb-4">Vidurai quietly observes:</p>
-              <ul className="space-y-2 list-disc list-inside">
-                <li>File changes</li>
-                <li>Terminal commands and outputs</li>
-                <li>Project structure</li>
-                <li>Error patterns</li>
-              </ul>
-              <p className="mt-4 text-slate-300">
-                Everything stays on your machine. No uploads. No tracking. No cloud.
-              </p>
-            </StepCard>
-
-            <StepCard number="2" title="Understands what matters">
-              <p className="mb-4">Vidurai doesn't dump data into the AI. It analyzes:</p>
-              <ul className="space-y-2 list-disc list-inside">
-                <li>Which changes triggered errors</li>
-                <li>Which files are actually relevant</li>
-                <li>What your recent commands suggest you're trying to do</li>
-                <li>Your emotional state: panic, confusion, flow</li>
-              </ul>
-            </StepCard>
-
-            <StepCard number="3" title="Forgets strategically (विस्मृति engine)">
-              <p className="mb-4">Vidurai applies strategic forgetting:</p>
-              <ul className="space-y-2 list-disc list-inside">
-                <li>Compresses redundant history (36.6% average reduction)</li>
-                <li>Drops irrelevant logs and noise</li>
-                <li>Keeps only the sharpest, highest-signal insights</li>
-              </ul>
-            </StepCard>
-
-            <StepCard number="4" title="Whispers to any AI">
+            <StepCard number="1" title="Project Continuity &amp; Resume">
               <p className="mb-4">
-                Press <kbd className="px-2 py-1 bg-slate-700 rounded text-sm">Ctrl+Shift+V</kbd> → Vidurai prepares context.<br />
-                Press <kbd className="px-2 py-1 bg-slate-700 rounded text-sm">Ctrl+V</kbd> → the AI receives a natural-language summary like:
+                Generate a deterministic <code className="text-vidurai-purple">ProjectBrief</code> with{' '}
+                <code className="text-slate-200">vidurai resume</code> or MCP{' '}
+                <code className="text-slate-200">get_project_brief</code>.
               </p>
-              <CodeBlock>
-                "The backend started failing right after you switched from Node 18 to Node 20. The last 4 commands were: npm install → npm run build → npm run start → ./migrate.sh. The failing file is server/database/client.js on line 42."
-              </CodeBlock>
-              <p className="mt-4 text-slate-300">
-                Not 300 lines of logs. Just the truth.
+              <ul className="space-y-2 list-disc list-inside">
+                <li>Active tasks, objectives, and pending handoffs</li>
+                <li>Confirmed decisions, blockers, and contradictions</li>
+                <li>Advisory drag findings (<code className="text-slate-300">advisory_only=True</code>)</li>
+                <li>Evidence citations with zero cross-project bleed</li>
+              </ul>
+            </StepCard>
+
+            <StepCard number="2" title="Structured ADR Decisions">
+              <p className="mb-4">
+                Record Architecture Decision Records on schema v15 with{' '}
+                <code className="text-slate-200">vidurai decide</code> and list history via{' '}
+                <code className="text-slate-200">vidurai decisions</code>.
               </p>
+              <ul className="space-y-2 list-disc list-inside">
+                <li>Rationale, rejected alternatives, scope, and reconsider triggers</li>
+                <li>Epistemic promotion firewall in the storage layer</li>
+                <li><code className="text-slate-300">ai_inferred</code> claims cannot overwrite <code className="text-slate-300">user_confirmed</code> facts</li>
+                <li>Full supersession history preserved without silent deletion</li>
+              </ul>
+            </StepCard>
+
+            <StepCard number="3" title="31-Tool Permissioned MCP Gateway">
+              <p className="mb-4">
+                Connect Claude, Codex, and Cursor through{' '}
+                <code className="text-slate-200">vidurai mcp-gateway</code> over stdio.
+              </p>
+              <ul className="space-y-2 list-disc list-inside">
+                <li>Scoped credentials (<code className="text-slate-300">mcp-grant</code> / <code className="text-slate-300">mcp-revoke</code>) and audit logging</li>
+                <li>Context Capsules with <code className="text-slate-300">UNTRUSTED_DATA_BOUNDARY</code> framing</li>
+                <li>Unified <code className="text-slate-300">PIISanitizer</code> across ingress, egress, and outbound prompts</li>
+                <li>Chunked redaction for payloads &gt;100 KB (zero silent bypass)</li>
+              </ul>
+            </StepCard>
+
+            <StepCard number="4" title="Vismriti 3.0 Reversible Lifecycle">
+              <p className="mb-4">
+                Preview safely with <code className="text-slate-200">vidurai hygiene</code>, apply compaction with{' '}
+                <code className="text-slate-200">--apply</code>, and restore anytime via{' '}
+                <code className="text-slate-200">vidurai restore &lt;archive_id&gt;</code>.
+              </p>
+              <ul className="space-y-2 list-disc list-inside">
+                <li>Hard immunity for pinned memories and confirmed decisions</li>
+                <li>Deterministic duplicate consolidation &amp; contradiction detection</li>
+                <li>Stdlib <code className="text-slate-300">.jsonl.gz</code> cold archives verified by SHA-256</li>
+                <li>Hard deletion cascades to SQLite, FTS5, and cold archives</li>
+              </ul>
             </StepCard>
           </div>
         </Section>
@@ -104,109 +109,119 @@ export default function Home() {
         {/* Architecture */}
         <Section className="bg-bg-soft">
           <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold mb-12 text-center">
-            How Vidurai sits between you and AI
+            7-Layer Local-First Architecture
           </h2>
 
           <div className="max-w-3xl mx-auto">
             <CodeBlock>
-{`Your Activity
-├─ Files
-├─ Terminal
-└─ Browser
+{`Developer & Agent Surfaces
+├─ CLI (init, doctor, decide, resume, hygiene, restore, backup)
+├─ 31-Tool Stdio MCP Gateway (vidurai mcp-gateway)
+└─ Loopback Human Control Inspector (127.0.0.1:7788, /api/v3/* RO)
      ↓
-Vidurai Daemon (localhost:7777)
-├─ Smart File Watcher
-├─ Terminal Monitor
-└─ Emotional & Intent Engine
+Project Intelligence & Canonical ContextCompiler
+├─ Structured ADRs (DecisionRegistry) & ProjectBrief
+├─ Hard Scope & Supersession Filters → Hybrid Scoring
+└─ Token Budget Tiers: small (1000) / medium (2500) / large (6000)
      ↓
-Intelligence Layer
-├─ Strategic Forgetting (विस्मृति)
-├─ Natural Language Mediation
-└─ Pattern Recognition
+Security, Vismriti 3.0 & Optional Local AI
+├─ PIISanitizer + UNTRUSTED_DATA_BOUNDARY + Epistemic Firewall
+├─ Reversible .jsonl.gz Archives (SHA-256) + Purge Propagation
+└─ Optional LOCAL_ONLY Runtime (127.0.0.1:1234/v1, RAM/Swap Breaker)
      ↓
-Browser Extension
-Ctrl+Shift+V → Context Ready
-Ctrl+V → AI Receives Insight`}
+~/.vidurai/memory.db (SQLite WAL, schema v15 + FTS5)`}
             </CodeBlock>
 
-            <p className="mt-8 text-center text-lg sm:text-xl text-slate-400">
-              <span className="text-vidurai-purple font-semibold">Human → Vidurai → AI</span>
-              <br />
-              A clean, intelligent chain of understanding.
+            <p className="mt-8 text-center text-sm sm:text-base text-slate-400">
+              Optional components: <span className="text-slate-200">vidurai-proxy</span> and{' '}
+              <span className="text-slate-200">vidurai-browser-extension</span> are currently{' '}
+              <span className="text-amber-400 font-medium">frozen / experimental prototypes</span> outside the v3.0.0-beta.1 core.
             </p>
           </div>
         </Section>
 
-        {/* Why Vidurai is Different */}
+        {/* Reproducible Benchmark Highlights */}
         <Section className="bg-black">
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold mb-12 text-center">
-            Not a note app. Not a logger.{' '}
-            <span className="text-vidurai-purple">A mediator.</span>
+          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold mb-6 text-center">
+            Verified Local Benchmark Results
           </h2>
+          <p className="text-center text-sm sm:text-base text-slate-400 max-w-3xl mx-auto mb-12">
+            Measured offline on synthetic deterministic fixtures via Vidurai&rsquo;s reproducible local benchmark suite
+            (<code className="text-vidurai-purple">python -m vidurai.eval.benchmark</code> and{' '}
+            <code className="text-vidurai-purple">python -m vidurai.eval.vismriti_benchmark</code>).
+            These measure retrieval, compaction, governance, and latency—not live-LLM downstream answer quality.
+          </p>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 sm:gap-12 max-w-5xl mx-auto">
-            <div className="bg-red-950/20 border border-red-900/50 rounded-xl p-6 sm:p-8">
-              <h3 className="text-2xl font-bold mb-6 text-red-400">Other tools</h3>
-              <ul className="space-y-4 text-slate-400">
-                <li>"Here are 500 lines of logs."</li>
-                <li>"Here is your entire terminal history."</li>
-                <li>"Here is everything in your project."</li>
-              </ul>
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 sm:gap-6 max-w-6xl mx-auto mb-8">
+            <div className="bg-bg-soft border border-slate-800 rounded-xl p-6 text-center">
+              <div className="text-3xl sm:text-4xl font-bold text-vidurai-purple mb-2">91.3%</div>
+              <div className="text-xs sm:text-sm text-slate-400">Noise reduction<br />(265 → 23 active)</div>
             </div>
-
-            <div className="bg-emerald-950/20 border border-emerald-900/50 rounded-xl p-6 sm:p-8">
-              <h3 className="text-2xl font-bold mb-6 text-emerald-400">Vidurai</h3>
-              <ul className="space-y-4 text-slate-400">
-                <li>"The crash started after your last migration."</li>
-                <li>"The failing file is migrations/2024_10_final.sql."</li>
-                <li>"The last config change was DB_HOST from localhost to db.internal."</li>
-              </ul>
+            <div className="bg-bg-soft border border-slate-800 rounded-xl p-6 text-center">
+              <div className="text-3xl sm:text-4xl font-bold text-emerald-400 mb-2">100%</div>
+              <div className="text-xs sm:text-sm text-slate-400">Confirmed decision<br />survival rate</div>
+            </div>
+            <div className="bg-bg-soft border border-slate-800 rounded-xl p-6 text-center">
+              <div className="text-3xl sm:text-4xl font-bold text-vidurai-purple mb-2">15.1→88.9%</div>
+              <div className="text-xs sm:text-sm text-slate-400">Retrieval precision<br />(before → after)</div>
+            </div>
+            <div className="bg-bg-soft border border-slate-800 rounded-xl p-6 text-center">
+              <div className="text-3xl sm:text-4xl font-bold text-white mb-2">12.76 ms</div>
+              <div className="text-xs sm:text-sm text-slate-400">P95 compilation<br />latency (265 items)</div>
+            </div>
+            <div className="bg-bg-soft border border-slate-800 rounded-xl p-6 text-center col-span-2 lg:col-span-1">
+              <div className="text-3xl sm:text-4xl font-bold text-emerald-400 mb-2">0</div>
+              <div className="text-xs sm:text-sm text-slate-400">Cross-project leaks<br />&amp; resurrections</div>
             </div>
           </div>
 
-          <p className="mt-12 text-center text-xl sm:text-2xl text-slate-300 max-w-3xl mx-auto">
-            Others try to remember everything.<br />
-            <span className="text-vidurai-purple font-semibold">
-              Vidurai chooses what to <em>forget</em> — so the AI gets only what it needs.
-            </span>
-          </p>
+          <div className="text-center text-sm text-slate-400">
+            <a
+              href="https://github.com/chandantochandan/vidurai/blob/main/docs/BENCHMARKS.md"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-vidurai-purple hover:underline"
+            >
+              Inspect full V-CORE-01 &amp; V-VISM-01 methodology in docs/BENCHMARKS.md →
+            </a>
+          </div>
         </Section>
 
         {/* Features */}
         <Section className="bg-bg-deep">
           <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold mb-12 sm:mb-16 text-center">
-            Features built for real developers
+            Features built for real engineering teams
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 sm:gap-8">
-            <FeatureCard title="Intelligent context" icon="🧠">
-              Vidurai correlates commands, errors, and file changes into meaningful stories instead of raw dumps.
+            <FeatureCard title="Canonical ContextCompiler" icon="🧠">
+              Deterministic hybrid scoring (FTS5 BM25, optional embeddings, task/epistemic/recency) with small, medium, and large token budgets.
             </FeatureCard>
 
-            <FeatureCard title="Emotional awareness" icon="💭">
-              Detects frustration, confusion, or flow state and adjusts how it talks to the AI.
+            <FeatureCard title="Optional Local AI Runtime" icon="🖥️">
+              Connect any OpenAI-compatible local server (<code className="text-slate-300">127.0.0.1:1234/v1</code>) with <code className="text-slate-300">LOCAL_ONLY</code> routing, RAM/swap circuit breaker, and deterministic fallback.
             </FeatureCard>
 
-            <FeatureCard title="Universal AI support" icon="🌐">
-              Works with ChatGPT, Claude, Gemini, Perplexity, You.com — any tool with a text box.
+            <FeatureCard title="31-Tool MCP Gateway" icon="🔌">
+              Standard stdio MCP integration with scoped client credentials, audit logs, and read-only hygiene inspection.
             </FeatureCard>
 
-            <FeatureCard title="0.3ms WebSocket latency" icon="⚡">
-              Real-time context updates from a local daemon.
+            <FeatureCard title="Unified Secret Redaction" icon="🔒">
+              Redacts vendor API keys, JWT/Bearer tokens, PEM/SSH keys, credentialed URLs, and high-entropy secrets across ingress, egress, and outbound prompts.
             </FeatureCard>
 
-            <FeatureCard title="Local-first and private" icon="🔒">
-              Everything runs on localhost. No external servers. No data exhaust.
+            <FeatureCard title="Safe Backup &amp; Restore" icon="💾">
+              WAL-safe SQLite snapshots with SHA-256 verification, TarSlip path defense, and credential files excluded by default.
             </FeatureCard>
 
-            <FeatureCard title="Strategic forgetting" icon="✨">
-              Q-learning based compression (vismriti engine) that cuts an average of 36.6% tokens without losing meaning.
+            <FeatureCard title="Zero Mandatory Extras" icon="⚡">
+              Core Python 3.12 install works standalone—no required torch, pandas, cloud SDKs, or running LLM server.
             </FeatureCard>
           </div>
         </Section>
 
         {/* Installation */}
-        <Section className="bg-black">
+        <Section id="quickstart" className="bg-black">
           <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold mb-12 sm:mb-16 text-center">
             Get started in under 2 minutes
           </h2>
@@ -214,36 +229,45 @@ Ctrl+V → AI Receives Insight`}
           <div className="space-y-8 sm:space-y-12 max-w-3xl mx-auto">
             <div>
               <h3 className="text-2xl sm:text-3xl font-bold mb-4 text-white">
-                1. Install the daemon
+                1. Install &amp; initialize
               </h3>
               <CodeBlock>
-{`pip install vidurai
-vidurai start`}
+{`pipx install vidurai
+vidurai init --path .
+vidurai doctor --path .`}
               </CodeBlock>
               <p className="mt-4 text-slate-400">
-                This runs the Vidurai daemon on http://localhost:7777.
+                Requires Python 3.12. Creates <code className="text-slate-200">~/.vidurai/memory.db</code> (SQLite WAL, schema v15) and verifies FTS5 and <code className="text-slate-200">PIISanitizer</code> health.
               </p>
             </div>
 
             <div>
               <h3 className="text-2xl sm:text-3xl font-bold mb-4 text-white">
-                2. Load the browser extension
+                2. Resume context deterministically
               </h3>
-              <ul className="space-y-2 text-slate-400 list-disc list-inside">
-                <li>In Chrome: Load unpacked extension from the vidurai-extension folder.</li>
-                <li>In Firefox: Load as a temporary add-on.</li>
-              </ul>
+              <CodeBlock>
+{`vidurai decide "Use SQLite WAL + FTS5" --rationale "Zero-server local memory" --confirmed
+vidurai resume --path .`}
+              </CodeBlock>
+              <p className="mt-4 text-slate-400">
+                Produces a structured, citation-backed continuity brief—no LLM required. Add <code className="text-slate-200">--ai</code> when a local server is running.
+              </p>
             </div>
 
             <div>
               <h3 className="text-2xl sm:text-3xl font-bold mb-4 text-white">
-                3. Press Ctrl+Shift+V (then Ctrl+V)
+                3. Connect your MCP client
               </h3>
-              <p className="text-slate-400 leading-relaxed">
-                Vidurai prepares context.<br />
-                You paste it into any AI chat box.<br />
-                The AI suddenly knows what you've been doing.
-              </p>
+              <CodeBlock>
+{`{
+  "mcpServers": {
+    "vidurai": {
+      "command": "vidurai",
+      "args": ["mcp-gateway"]
+    }
+  }
+}`}
+              </CodeBlock>
             </div>
           </div>
         </Section>
@@ -261,30 +285,16 @@ vidurai start`}
 
             <div className="text-left space-y-6 text-base sm:text-lg lg:text-xl text-slate-400 leading-relaxed mt-12">
               <p>
-                Vidurai is inspired by Indian philosophical ideas of memory and forgetting.
-              </p>
-
-              <p>
-                Humans don't store every bit.<br />
-                They compress experiences into meaning.
-              </p>
-
-              <p className="text-slate-300">
-                Vidurai does the same for AI:
+                Good engineering memory is not an infinite log dump. It keeps confirmed decisions,
+                active blockers, and open contradictions sharp while consolidating and reversibly
+                archiving routine noise.
               </p>
 
               <ul className="space-y-2 list-disc list-inside pl-6">
-                <li>It remembers what matters.</li>
-                <li>It forgets what doesn't.</li>
-                <li>It mediates instead of dumping.</li>
+                <li>Evidence is separated from interpretation, counsel, and human decision.</li>
+                <li>Retrieved context is always framed as untrusted historical data.</li>
+                <li>Hard deletions propagate atomically to SQLite, FTS5, and cold archives.</li>
               </ul>
-
-              <p className="pt-6 text-xl sm:text-2xl text-white text-center">
-                Vidurai isn't just a tool.<br />
-                <span className="text-vidurai-purple font-semibold">
-                  It's a wise layer between you and your AI.
-                </span>
-              </p>
             </div>
           </div>
         </Section>
@@ -293,34 +303,21 @@ vidurai start`}
         <Section className="bg-black">
           <div className="text-center max-w-4xl mx-auto">
             <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold mb-6 sm:mb-8 text-balance">
-              Make your AI feel like it has been{' '}
-              <span className="text-vidurai-purple">sitting beside you.</span>
+              Local-first memory you can{' '}
+              <span className="text-vidurai-purple">audit, govern, and trust.</span>
             </h2>
 
             <p className="text-lg sm:text-xl lg:text-2xl text-slate-400 mb-8 sm:mb-12">
-              No more over-explaining.<br />
-              No more missing context.<br />
-              Just press Ctrl+Shift+V, and let Vidurai whisper.
+              Install Vidurai v3.0.0-beta.1 and run <code className="text-slate-200">vidurai resume</code> on your repository today.
             </p>
 
             <div className="flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-6 mb-6">
-              <Button href="https://github.com/chandantochandan/vidurai/releases" external variant="primary">
-                Download Vidurai
-              </Button>
-              <Button href="https://github.com/chandantochandan/vidurai" external variant="secondary">
+              <Button href="https://github.com/chandantochandan/vidurai" external variant="primary">
                 View on GitHub
               </Button>
-            </div>
-
-            <div className="text-sm sm:text-base">
-              <a
-                href="https://docs.vidurai.ai"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-slate-400 hover:text-vidurai-purple transition-colors underline"
-              >
-                Read the docs
-              </a>
+              <Button href="https://docs.vidurai.ai" external variant="secondary">
+                Read the Docs
+              </Button>
             </div>
           </div>
         </Section>

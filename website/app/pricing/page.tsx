@@ -43,23 +43,23 @@ export default function Pricing() {
               <ul className="space-y-4 mb-8 text-slate-300">
                 <li className="flex items-start">
                   <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>Local daemon</span>
+                  <span>Local SQLite WAL store (schema v15) + FTS5</span>
                 </li>
                 <li className="flex items-start">
                   <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>Browser extension</span>
+                  <span>31-tool permissioned stdio MCP gateway</span>
                 </li>
                 <li className="flex items-start">
                   <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>Intelligent context mediator</span>
+                  <span>Structured ADRs &amp; <code className="text-slate-200">vidurai resume</code></span>
                 </li>
                 <li className="flex items-start">
                   <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>Strategic forgetting</span>
+                  <span>Vismriti 3.0 reversible hygiene &amp; safe backups</span>
                 </li>
                 <li className="flex items-start">
                   <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>All core features</span>
+                  <span>Optional local AI runtime (<code className="text-slate-200">LOCAL_ONLY</code>)</span>
                 </li>
               </ul>
 
@@ -168,9 +168,10 @@ export default function Pricing() {
                   Does my data leave my machine?
                 </h3>
                 <p className="text-slate-400 leading-relaxed">
-                  No, never. Vidurai runs entirely on localhost (http://localhost:7777). All file watching,
-                  terminal monitoring, and context processing happens locally. There are no external servers,
-                  no telemetry, and no data uploads. Your code and context remain 100% private.
+                  No. All memories, decisions, indexes, and cold archives stay on your machine under{' '}
+                  <code className="text-slate-200">~/.vidurai</code>. Outbound optional AI calls enforce strict{' '}
+                  <code className="text-slate-200">LOCAL_ONLY</code> loopback validation with zero silent cloud fallback,
+                  and <code className="text-slate-200">PIISanitizer</code> redacts secrets across ingress, egress, and outbound prompts.
                 </p>
               </div>
 
@@ -191,9 +192,10 @@ export default function Pricing() {
                   Which AI tools does Vidurai work with?
                 </h3>
                 <p className="text-slate-400 leading-relaxed">
-                  Vidurai works with any AI tool that has a text input box. This includes ChatGPT, Claude,
-                  Gemini, Perplexity, You.com, and many others. The browser extension uses clipboard-based
-                  injection for universal compatibility.
+                  Vidurai connects to MCP-compatible clients (such as Claude Desktop, Codex, and Cursor)
+                  via the 31-tool stdio gateway (<code className="text-slate-200">vidurai mcp-gateway</code>),
+                  and integrates with any OpenAI-compatible local server (<code className="text-slate-200">127.0.0.1:1234/v1</code>).
+                  The browser extension and proxy are currently frozen/experimental prototypes.
                 </p>
               </div>
             </div>

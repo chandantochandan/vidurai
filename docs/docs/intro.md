@@ -2,142 +2,51 @@
 sidebar_position: 1
 ---
 
-# Introduction to Vidurai
+# Welcome to Vidurai (v3.0.0-beta.1)
 
-Welcome to **Vidurai** - the first open-source intelligent memory system for AI coding assistants.
+**Vidurai** (`3.0.0b1`) is a **local-first context intelligence and governance platform** for software teams and AI coding agents.
 
-## 🕉️ What is Vidurai?
+> **विस्मृति भी विद्या है** — *"Forgetting too is knowledge."*
 
-Vidurai transforms stateless AI coding assistants into tools with true continuity, context, and wisdom. It provides a production-ready memory layer that **reduces token costs by 59%** and **saves 90% of context-gathering time** while maintaining 95.6/100 quality scores.
+It gives Claude, Codex, Cursor, and local LLMs persistent, decision-aware, evidence-backed project context—stored locally under `$VIDURAI_HOME` (`~/.vidurai`) on **SQLite WAL (`TARGET_SCHEMA_VERSION = 15`) + FTS5**, without uploading your code or memories to third-party vector clouds.
 
-**The name Vidurai** comes from **Vidura**, the wise counselor in the Mahabharata, renowned for his memory, judgment, and guidance.
+## What's New in v3.0.0-beta.1
 
-## 🏗️ Two Ways to Use Vidurai
+- **Project Continuity & Resume (`V-PROJ-01`):** `vidurai resume` and MCP `get_project_brief` compile a deterministic `ProjectBrief` combining objective, active tasks, confirmed decisions, blockers, contradictions, pending handoffs, advisory drag findings (`advisory_only=True`), and evidence citations.
+- **Structured ADR Decisions (`V-PROJ-01`):** Record Architecture Decision Records on schema v15 (`vidurai decide` / `vidurai decisions`) with rationale, rejected alternatives, scope, and reconsider conditions.
+- **Epistemic Promotion Firewall (`V-CORE-01`):** `ai_inferred` or unconfirmed claims **cannot** overwrite or supersede `observed` or `user_confirmed` facts (`EpistemicViolationError`).
+- **Canonical `ContextCompiler` (`V-CORE-01`):** Hard scope and supersession filters run before deterministic hybrid scoring across `small` (1,000), `medium` (2,500), and `large` (6,000) token budgets.
+- **31-Tool Permissioned MCP Gateway (`V-SEC-01` / `V-VISM-01`):** Stdio gateway (`vidurai mcp-gateway`) with scoped credentials, audit logging, `UNTRUSTED_DATA_BOUNDARY` prompt-injection framing, and unified `PIISanitizer` (including `>100 KB` chunked scanning).
+- **Vismriti 3.0 Lifecycle (`V-VISM-01`):** Policy-driven duplicate consolidation, deterministic contradiction detection, hard immunity for pinned and confirmed decisions, portable `.jsonl.gz` cold archives verified by SHA-256, and atomic hard-delete purge propagation.
+- **Optional Local AI Runtime (`V-AI-01`):** OpenAI-compatible adapter (`127.0.0.1:1234/v1`) enforcing `LOCAL_ONLY` loopback routing, calibrated RAM/swap circuit breaking, grounded citation validation, and automatic deterministic fallback.
+- **Onboarding & Safe Backup (`V-PROD-01`):** `vidurai init`, `vidurai doctor`, WAL-safe `vidurai backup` / `vidurai backup-restore` (credentials excluded by default, TarSlip & SHA-256 protection), and read-only loopback `/api/v3/*` inspector endpoints.
 
-Vidurai uses a **layered architecture** where the SDK provides the intelligence and integrations provide the interfaces:
+## Verified Local Benchmarks
 
-### 🧠 **Vidurai SDK** (This Documentation)
-The core Python package providing intelligent memory management. Perfect for:
-- Custom AI integrations
-- Jupyter notebooks
-- CLI tools
-- Python-based workflows
+Measured offline on synthetic deterministic fixtures via Vidurai's reproducible local benchmark suite (`python -m vidurai.eval.benchmark` and `python -m vidurai.eval.vismriti_benchmark`). These measure retrieval, compaction, governance, and latency—not live-LLM downstream answer quality.
 
-### 🖥️ **VS Code Extension**
-Pre-built interface for VS Code users. Learn more at [vidurai.ai](https://vidurai.ai)
+| Metric | Result | Source |
+| :--- | ---: | :--- |
+| ContextCompiler recall / precision (`small` & `medium`) | **100.0% / 83.8%** | `V-CORE-01` (12 scenarios) |
+| Stale / superseded fact injection rate | **0.0%** | `V-CORE-01` |
+| Token reduction vs. raw context dump | **89.3%** | `V-CORE-01` (`997.5 → 107.0` avg tokens) |
+| Vismriti 3.0 noise reduction | **91.3%** | `V-VISM-01` (`265 → 23` active memories) |
+| Retrieval precision (before → after compaction) | **15.1% → 88.9%** | `V-VISM-01` |
+| Confirmed decision & blocker survival | **100.0%** | `V-VISM-01` |
+| Archive → restore fidelity | **100.0%** | `V-VISM-01` |
+| P95 compilation latency (265 memories) | **12.76 ms** | `V-VISM-01` |
+| Cross-project leaks & post-delete resurrections | **0** | `V-CORE-01` & `V-VISM-01` |
 
-**Choose the path that fits your workflow. Both use the same powerful SDK underneath.**
+## Component Status
 
-## 🎉 What's New in v1.5.1
+- **Core SDK, CLI, Storage v15, 31-Tool MCP Gateway, Read-Only Inspector:** Beta (`3.0.0b1`)
+- **VS Code Extension (`vidurai-vscode-extension`):** Maintained (`2.2.0`)
+- **Legacy HTTP MCP Server (`vidurai/mcp_server.py`):** Deprecated (use `vidurai mcp-gateway`)
+- **`vidurai-proxy` & `vidurai-browser-extension`:** Frozen / Experimental Prototypes
+- **RL / Q-learning (`rl_agent_v2.py`, `rl/dreamer.py`):** Quarantined outside default lifecycle path
 
-Vidurai v1.5.1 brings **three critical improvements** based on comprehensive production testing:
+## Next Steps
 
-### ✅ Verified Performance Metrics
-No more aspirational numbers. Production testing with 9 comprehensive test scenarios confirms:
-- **36.6%+ Token Reduction** (average, verified across multiple workloads)
-- **$16,182/day Cost Savings** (at 10,000 active users)
-- **100% Recall Reliability** (with proper configuration)
-
-### 🧠 Vismriti RL Agent - The Learning Brain
-The first **self-learning memory optimizer** in production. While competitors use hardcoded rules, Vidurai learns optimal compression strategies through **Reinforcement Learning (Q-learning)**.
-
-**What makes it unique:**
-- **Learns from experience:** Agent improves with every compression decision
-- **Adapts to your workload:** Different strategies for different usage patterns
-- **No manual tuning:** Intelligence emerges automatically through Q-learning
-- **Configurable priorities:** Choose between cost-focused or quality-focused optimization
-
-**How it works:**
-- Starts with 30% exploration (tries new strategies)
-- Gradually shifts to 95% exploitation (uses learned optimal strategies)
-- Grows Q-table of learned state-action values
-- Continuously adapts as your usage patterns change
-
-### ⚙️ Configurable Importance Decay
-v1.5.1 adds fine-grained control over memory decay:
-
-```python
-# For critical applications (recommended)
-memory = Vidurai(enable_decay=False)
-
-# For custom decay rates
-memory = Vidurai(decay_rate=0.98)  # Slower decay (default: 0.95)
-
-# For aggressive forgetting
-memory = Vidurai(decay_rate=0.90)  # Faster decay
-```
-
-**Why this matters:** v1.5.0 had aggressive decay that caused high-importance memories to drop below recall thresholds. Now you control it.
-
----
-
-**Upgrade now:** `pip install --upgrade vidurai`
-
-See full details: [CHANGELOG](https://github.com/chandantochandan/vidurai/blob/main/CHANGELOG.md) | [GitHub Release](https://github.com/chandantochandan/vidurai/releases/tag/v1.5.1)
-
-## The Problem
-
-Working with AI coding assistants is frustratingly inefficient:
-
-- ❌ **60 seconds** to manually gather context (files, terminal, errors)
-- ❌ **$500/month** in API costs from bloated context
-- ❌ **Context switching chaos** - copy-paste hell
-- ❌ **Forgotten details** lead to missed bugs
-
-## The Solution
-
-Vidurai provides:
-
-- ✅ **90% Time Savings**: Context ready in 5 seconds (vs 60s manual)
-- ✅ **59% Token Reduction**: Intelligent compression maintains quality
-- ✅ **Privacy First**: 100% local storage, no cloud required
-- ✅ **Universal Compatibility**: Works with any AI coding assistant
-
-## Philosophy
-
-> **"विस्मृति भी विद्या है"** (Forgetting too is knowledge)
-
-While everyone races to give AI perfect memory, we asked a different question: **What if forgetting is the key to true intelligence?**
-
-Vidurai implements strategic forgetting through:
-
-- **Three-Kosha Architecture**: Inspired by Vedantic consciousness layers
-- **Vismriti Engine & RL Agent**: Production-verified strategic forgetting
-  - **36.6%+ Token Reduction** (verified in comprehensive testing)
-  - **$16,182/day Cost Savings** (at 10,000 active users)
-  - **100% Recall Reliability** (with configurable decay)
-  - **Self-Learning RL Agent** (adapts through Q-learning, not hardcoded rules)
-- **Viveka Layer**: Autonomous conscience that decides what matters
-
-## Quick Start
-
-Ready to add memory to your AI agent? Let's get started:
-```bash
-pip install vidurai
-```
-
-```python
-from vidurai import Vidurai
-
-# Recommended for v1.5.1+ (critical applications)
-memory = Vidurai(enable_decay=False)
-
-# Or with configurable decay (general use)
-memory = Vidurai(decay_rate=0.98)  # Slower than default 0.95
-```
-
-> **💡 v1.5.1 Best Practice:** Use `enable_decay=False` for applications requiring high-precision recall of important memories. This prevents importance decay from dropping HIGH memories below recall thresholds.
-
-Continue to the [Installation Guide](./installation) →
-
-## Community
-
-Join the Sangha (community):
-
-- 💬 [Discord Server](https://discord.gg/DHdgS8eA)
-- 🐙 [GitHub Repository](https://github.com/chandantochandan/vidurai)
-- 🌐 [Main Website](https://vidurai.ai)
-
----
-
-**जय विदुराई** (Victory to Vidurai)
+- [Installation](./installation.md) — Python 3.12 setup with zero optional extras required
+- [Quick Start](./quickstart.md) — 2-minute `init` → `doctor` → `decide` → `resume` → `mcp-gateway`
+- [API & CLI Reference](./api-reference.md) — Canonical CLI commands, 31-tool MCP gateway, and `/api/v3/*` endpoints

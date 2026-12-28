@@ -1,241 +1,52 @@
 ---
-sidebar_position: 4
+sidebar_position: 6
 ---
 
 # Configuration
 
-Customize Vidurai's behavior to match your needs.
+Vidurai v3.0.0-beta.1 is configured via local environment variables and per-project policies—no cloud credentials or SaaS accounts are required.
 
-## Basic Configuration
-```python
-from vidurai import Vidurai
+## Core Storage Location
 
-memory = Vidurai(
-    api_key="your-api-key",      # Optional for local use
-    user_id="user-123",           # Unique user identifier
-    model="gpt-3.5-turbo",        # Embedding model
-    persist_directory="./data"    # Data storage location
-)
-```
+| Environment Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `VIDURAI_HOME` | `~/.vidurai` | Canonical directory for `memory.db`, `forgetting_ledger.jsonl`, `mcp_credentials.json`, `archive/`, and `backups/`. |
 
-## Configuration Options
+## Optional Local AI Runtime (`V-AI-01`)
 
-### Memory Settings
-```python
-memory = Vidurai(
-    # Core settings
-    user_id="user-123",
-    
-    # Memory capacity
-    max_memories=10000,           # Maximum memories per user
-    
-    # Retrieval settings
-    default_limit=5,              # Default number of memories to retrieve
-    similarity_threshold=0.7,     # Minimum relevance score (0-1)
-    
-    # Decay settings
-    enable_decay=True,            # Enable intelligent forgetting
-    decay_rate=0.1,               # How quickly memories fade
-)
-```
+Core Vidurai operates 100% deterministically without an LLM. To optionally enrich briefs via an OpenAI-compatible local server (e.g., LM Studio or llama.cpp):
 
-### Storage Backend
+| Environment Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `VIDURAI_LLM_ENABLED` | `true` | Enable/disable local AI dispatch checks |
+| `VIDURAI_LLM_BASE_URL` | `http://127.0.0.1:1234/v1` | Must pass strict loopback validation when `allow_cloud_fallback=False` |
+| `VIDURAI_LLM_MODEL` | `auto` | Auto-discovers first model from `/v1/models`, or honors explicit model ID |
+| `VIDURAI_LLM_MAX_MEMORY_PERCENT` | `85.0` | Host RAM circuit breaker threshold |
+| `VIDURAI_LLM_MAX_SWAP_PERCENT` | `75.0` | Host swap percentage threshold |
+| `VIDURAI_LLM_MIN_SWAP_USED_GB` | `4.0` | macOS dynamic swap calibration: swap trips breaker only when `% > limit` **and** `used GB >= min_swap_used_gb` |
 
-#### Local Storage (Default)
-```python
-memory = Vidurai(
-    user_id="user-123",
-    storage="local",
-    persist_directory="./vidurai_data"
-)
-```
+Inspect live status and circuit-breaker state with:
 
-#### Cloud Storage
-```python
-memory = Vidurai(
-    user_id="user-123",
-    storage="cloud",
-    api_key="your-vidurai-api-key"
-)
-```
-
-### Embedding Models
-
-Choose the embedding model for semantic search:
-```python
-# OpenAI embeddings (requires API key)
-memory = Vidurai(
-    user_id="user-123",
-    embedding_model="openai",
-    openai_api_key="your-openai-key"
-)
-
-# Local embeddings (free, no API needed)
-memory = Vidurai(
-    user_id="user-123",
-    embedding_model="sentence-transformers",
-    model_name="all-MiniLM-L6-v2"  # Fast and efficient
-)
-
-# Custom embeddings
-memory = Vidurai(
-    user_id="user-123",
-    embedding_model="custom",
-    embedding_function=my_custom_embedder
-)
-```
-
-## Advanced Configuration
-
-### Three-Kosha Architecture
-
-Configure the memory layers:
-```python
-memory = Vidurai(
-    user_id="user-123",
-    
-    # Annamaya Kosha (Working Memory)
-    working_memory_size=10,       # Recent context window
-    
-    # Manomaya Kosha (Episodic Memory)
-    episodic_decay=True,          # Enable decay
-    episodic_retention_days=30,   # Keep for 30 days
-    
-    # Vijnanamaya Kosha (Wisdom Memory)
-    wisdom_consolidation=True,    # Auto-consolidate important memories
-    wisdom_threshold=0.9          # Importance threshold for wisdom layer
-)
-```
-
-### Vismriti Engine (Strategic Forgetting)
-```python
-memory = Vidurai(
-    user_id="user-123",
-
-    # Forgetting strategy
-    enable_vismriti=True,
-    compression_ratio=0.366,      # 36.6%+ token reduction (production-verified)
-
-    # What to forget
-    forget_trivial=True,          # "hmm", "let me think", etc.
-    forget_duplicates=True,       # Remove redundant memories
-    forget_outdated=True,         # Remove superseded information
-)
-```
-
-### Vismriti RL Agent (v1.5.1+)
-
-The self-learning brain of Vidurai. Uses Q-learning to optimize compression decisions:
-
-```python
-from vidurai import Vidurai
-from vidurai.core.data_structures_v2 import RewardProfile
-
-# Cost-focused: Prioritizes token savings
-memory = Vidurai(reward_profile=RewardProfile.COST_FOCUSED)
-
-# Quality-focused: Prioritizes information preservation
-memory = Vidurai(reward_profile=RewardProfile.QUALITY_FOCUSED)
-
-# Balanced: Middle ground (default)
-memory = Vidurai(reward_profile=RewardProfile.BALANCED)
-```
-
-**How it learns:**
-- Starts with epsilon=0.30 (30% exploration, 70% exploitation)
-- Decays to epsilon=0.05 over 1000 episodes (5% exploration, 95% exploitation)
-- Learns Q-values for state-action pairs through experience
-- Persists learning to `~/.vidurai/q_table.json`
-
-**Key difference from v1.0:** No hardcoded rules. Intelligence emerges through reinforcement learning.
-
-**Monitor learning progress:**
-```python
-stats = memory.get_rl_agent_stats()
-print(f"Episodes: {stats['episodes']}")
-print(f"Epsilon: {stats['epsilon']:.3f}")
-print(f"Q-table size: {stats['q_table_size']}")
-```
-
-The agent needs 50-100 episodes to fully mature and show clear profile differentiation.
-
-### Viveka Layer (Conscience)
-```python
-memory = Vidurai(
-    user_id="user-123",
-    
-    # Importance scoring
-    auto_importance=True,         # Automatic importance detection
-    importance_factors=[
-        "emotional_significance",
-        "goal_relevance",
-        "surprise_value",
-        "user_engagement"
-    ],
-    
-    # Ethical guardrails
-    dharma_alignment=True,
-    filter_harmful=True,
-    filter_biased=True,
-)
-```
-
-## Environment Variables
-
-Set configuration via environment variables:
 ```bash
-# .env file
-VIDURAI_API_KEY=your-api-key
-VIDURAI_USER_ID=default-user
-VIDURAI_STORAGE=local
-VIDURAI_PERSIST_DIR=./data
-VIDURAI_MAX_MEMORIES=10000
+vidurai ai-status
 ```
 
-Load in code:
-```python
-from dotenv import load_dotenv
-load_dotenv()
+## Routing & Security Defaults (`V-SEC-01`)
 
-memory = Vidurai()  # Auto-loads from environment
-```
+- **`allow_cloud_fallback=False`** (`LOCAL_ONLY` policy): Non-loopback URLs and spoofed loopback hostnames (e.g., `http://127.0.0.1.evil.com`) are rejected loudly before any HTTP request.
+- **`PIISanitizer`:** Active automatically at ingestion, context egress, outbound local LLM prompts, and cold archive serialization—including chunked scanning for payloads `>100 KB`.
+- **Backup safety:** `vidurai backup` excludes `mcp_credentials.json`, `*token*`, `*secret*`, `*credential*`, `*.key`, and `*.pem` unless `--include-credentials` is explicitly passed.
 
-## Production Configuration
+## ContextCompiler Budget Tiers (`V-CORE-01`)
 
-Recommended settings for production:
-```python
-import os
-from vidurai import Vidurai
+| Budget Tier | Ceiling | Usage |
+| :--- | ---: | :--- |
+| `small` | 1,000 est. tokens | Tight local windows (`--budget small`) |
+| `medium` (default) | 2,500 est. tokens | Standard agent sessions (`--budget medium`) |
+| `large` | 6,000 est. tokens | Deep architectural reviews (`--budget large`) |
 
-memory = Vidurai(
-    # Security
-    api_key=os.getenv("VIDURAI_API_KEY"),
-    user_id=request.user.id,  # From your auth system
-    
-    # Performance
-    storage="cloud",
-    max_memories=50000,
-    
-    # Quality
-    similarity_threshold=0.75,
-    enable_vismriti=True,
-    compression_ratio=0.9,
-    
-    # Privacy
-    enable_encryption=True,
-    auto_delete_after_days=365,
-    
-    # Monitoring
-    enable_logging=True,
-    log_level="INFO",
-)
-```
+## Vismriti 3.0 Lifecycle Policy Defaults (`V-VISM-01`)
 
-## Next Steps
-
-- [Best Practices](./best-practices) - Production deployment guide
-- [API Reference](./api-reference) - Complete API documentation
-
----
-
-Need help with configuration? Join our [Discord](https://discord.gg/DHdgS8eA)!
+- `dry_run=True` by default (`vidurai hygiene` previews without mutating `memory.db`; pass `--apply` to execute).
+- `protect_confirmed_decisions=True`, `protect_pinned=True`, and `protect_unresolved_contradictions=True`.
+- `archive_age_days=30` (override via `vidurai hygiene --archive-age-days N`).

@@ -3,9 +3,9 @@ import './globals.css'
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://vidurai.ai'),
-  title: 'Vidurai — The Human–AI Context Layer',
-  description: 'A local, intelligent mediator between you and every AI. Vidurai watches your work, understands your intent, forgets the noise, and whispers exactly the right context to any AI — instantly.',
-  keywords: ['Vidurai', 'AI context layer', 'developer tools', 'AI productivity', 'terminal context', 'local AI mediator', 'context management', 'AI assistance'],
+  title: 'Vidurai — Local-First Context Intelligence & Governance Platform',
+  description: 'Vidurai v3.0.0-beta.1 gives Claude, Codex, Cursor, and local LLMs persistent, decision-aware, evidence-backed project context—stored locally on SQLite WAL schema v15 with zero mandatory cloud or LLM.',
+  keywords: ['Vidurai', 'local-first AI memory', 'context intelligence', 'MCP gateway', 'developer tools', 'ADR decisions', 'strategic forgetting', 'Vismriti'],
   authors: [{ name: 'Chandan' }],
   icons: {
     icon: '/favicon.ico',
@@ -13,8 +13,8 @@ export const metadata: Metadata = {
     apple: '/kosha-icon.png',
   },
   openGraph: {
-    title: 'Vidurai — The Human–AI Context Layer',
-    description: 'A local, intelligent mediator between you and every AI. Strategic forgetting for smarter context.',
+    title: 'Vidurai — Local-First Context Intelligence & Governance Platform',
+    description: 'Persistent project continuity, structured ADR decisions, 31-tool permissioned MCP gateway, and reversible Vismriti 3.0 archival—100% local.',
     type: 'website',
     url: 'https://vidurai.ai',
     siteName: 'Vidurai',
@@ -23,14 +23,14 @@ export const metadata: Metadata = {
         url: '/logo.jpg',
         width: 1200,
         height: 630,
-        alt: 'Vidurai - The Human–AI Context Layer',
+        alt: 'Vidurai — Local-First Context Intelligence & Governance Platform',
       },
     ],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Vidurai — The Human–AI Context Layer',
-    description: 'A local, intelligent mediator between you and every AI. Strategic forgetting for smarter context.',
+    title: 'Vidurai — Local-First Context Intelligence & Governance Platform',
+    description: 'Local-first project continuity, ADR governance, 31-tool MCP gateway, and reversible Vismriti 3.0 lifecycle.',
     images: ['/logo.jpg'],
   },
 }

@@ -1,419 +1,65 @@
 ---
-sidebar_position: 5
+sidebar_position: 9
 ---
 
-# API Reference
+# CLI, MCP & Local Inspector Reference
 
-Complete reference for the Vidurai API.
+## Canonical CLI Commands (`v3.0.0-beta.1`)
 
-## Core Classes
+### Onboarding, Diagnostics & Backup
+| Command | Purpose |
+| :--- | :--- |
+| `vidurai init [--path .] [--json]` | Idempotently initializes `$VIDURAI_HOME`, schema v15, and canonical project registration |
+| `vidurai doctor [--path .] [--json]` | Read-only check of Python 3.12, WAL/schema v15, FTS5, `PIISanitizer`, local AI, and optional extras |
+| `vidurai backup [--output PATH] [--include-credentials] [--json]` | WAL-safe SHA-256 checksummed `.tar.gz` snapshot (excludes credentials by default) |
+| `vidurai backup-restore <archive_path> [--target-home PATH] [--force] [--json]` | Verifies TarSlip path safety, SHA-256, `PRAGMA integrity_check`, and schema v15 before restore |
 
-### Vidurai
+### Project Intelligence & Decisions
+| Command | Purpose |
+| :--- | :--- |
+| `vidurai resume [--path .] [--branch NAME] [--budget small\|medium\|large] [--ai] [--json]` | Generates a unified `ProjectBrief` (deterministic by default) |
+| `vidurai decide "<statement>" --rationale "<why>" [--rejected "a,b"] [--scope S] [--reconsider R] [--supersedes ID] [--confirmed]` | Records a structured ADR decision on schema v15 |
+| `vidurai decisions [--path .] [--all] [--scope S]` | Lists active (or `--all` including superseded) decisions |
 
-The main class for interacting with Vidurai's memory system.
-```python
-from vidurai import Vidurai
+### Context & Optional Local AI
+| Command | Purpose |
+| :--- | :--- |
+| `vidurai context [--budget small\|medium\|large]` | Renders compiled context via canonical `ContextCompiler` |
+| `vidurai get-context-json [--budget small\|medium\|large]` | Emits machine-readable JSON compiled context |
+| `vidurai ai-status` | Shows local AI reachability, discovered models, host RAM/swap, and circuit-breaker state |
 
-memory = Vidurai(
-    api_key: str = None,
-    user_id: str = None,
-    **config
-)
+### Vismriti 3.0 Lifecycle & Archival
+| Command | Purpose |
+| :--- | :--- |
+| `vidurai hygiene [--path .] [--apply] [--archive-age-days N] [--json]` | Previews (default) or executes policy-driven consolidation & reversible `.jsonl.gz` archival |
+| `vidurai restore <archive_id> [--path .]` | Verifies SHA-256 and restores an archived bundle back into SQLite + FTS5 |
+| `vidurai forgetting-log` | Displays append-only lifecycle audit records |
+| `vidurai pin / unpin / pins` | Manage pinned memories protected from compaction |
+
+### MCP Gateway (31 Tools over Stdio)
+| Command | Purpose |
+| :--- | :--- |
+| `vidurai mcp-gateway` | Runs the canonical 31-tool permissioned stdio MCP gateway |
+| `vidurai mcp-grant` / `vidurai mcp-revoke` | Manage scoped MCP client credentials |
+
+Key v3.0 MCP tools include:
+- `get_project_context` — canonical `ContextCompiler` output with `UNTRUSTED_DATA_BOUNDARY` framing
+- `get_project_brief` — unified `ProjectBrief` (`READ_ONLY`, audited)
+- `list_project_decisions` — active/superseded ADR history (`READ_ONLY`, audited)
+- `record_project_decision` — governed ADR creation enforcing epistemic firewall (`MEMORY_MUTATION`, audited)
+- `get_memory_hygiene_report` — strictly read-only dry-run Vismriti 3.0 report (`READ_ONLY`, audited)
+
+> **Deprecated:** Legacy HTTP `vidurai/mcp_server.py` (`vidurai server`, port 8765) is deprecated in favor of `vidurai mcp-gateway`.
+
+## Read-Only Loopback Inspector (`127.0.0.1:7788`)
+
+`vidurai/human_control_server.py` exposes two strictly read-only v3 endpoints (no CORS middleware, session-guarded mutations unchanged):
+- `GET /api/v3/project-brief?project_path=...&budget=medium` — deterministic sanitized `ProjectBrief.to_dict()`
+- `GET /api/v3/memory-hygiene?project_path=...` — dry-run `VismritiLifecycleEngine.evaluate_project(..., dry_run=True)` summary
+
+## Reproducible Benchmarks
+
+```bash
+python -m vidurai.eval.benchmark          # V-CORE-01 3-way ContextCompiler eval
+python -m vidurai.eval.vismriti_benchmark # V-VISM-01 high-volume compaction eval
 ```
-
-**Parameters:**
-- `api_key` (str, optional): API key for cloud storage
-- `user_id` (str, optional): Unique user identifier
-- `**config`: Additional configuration options
-
----
-
-## Methods
-
-### remember()
-
-Store a new memory.
-```python
-memory.remember(
-    session_id: str,
-    content: str,
-    category: str = "general",
-    metadata: dict = None,
-    importance: float = None
-) -> Memory
-```
-
-**Parameters:**
-- `session_id` (str): User/session identifier
-- `content` (str): Content to remember
-- `category` (str, optional): Memory category (default: "general")
-- `metadata` (dict, optional): Additional metadata
-- `importance` (float, optional): Manual importance score (0-1)
-
-**Returns:**
-- `Memory`: The stored memory object
-
-**Example:**
-```python
-memory.remember(
-    session_id="user-123",
-    content="User prefers dark mode",
-    category="preference",
-    metadata={"source": "settings_page"},
-    importance=0.9
-)
-```
-
----
-
-### recall()
-
-Retrieve relevant memories based on a query.
-```python
-memory.recall(
-    session_id: str,
-    query: str,
-    limit: int = 5,
-    category: str = None,
-    min_score: float = 0.0
-) -> List[Memory]
-```
-
-**Parameters:**
-- `session_id` (str): User/session identifier
-- `query` (str): Search query
-- `limit` (int, optional): Maximum memories to return (default: 5)
-- `category` (str, optional): Filter by category
-- `min_score` (float, optional): Minimum relevance score (default: 0.0)
-
-**Returns:**
-- `List[Memory]`: List of relevant memories, sorted by relevance
-
-**Example:**
-```python
-memories = memory.recall(
-    session_id="user-123",
-    query="What are user's preferences?",
-    limit=10,
-    category="preference",
-    min_score=0.7
-)
-
-for m in memories:
-    print(f"{m.content} (score: {m.score})")
-```
-
----
-
-### search()
-
-Search memories with advanced filters.
-```python
-memory.search(
-    session_id: str,
-    category: str = None,
-    after: datetime = None,
-    before: datetime = None,
-    limit: int = 100
-) -> List[Memory]
-```
-
-**Parameters:**
-- `session_id` (str): User/session identifier
-- `category` (str, optional): Filter by category
-- `after` (datetime, optional): Memories after this date
-- `before` (datetime, optional): Memories before this date
-- `limit` (int, optional): Maximum results (default: 100)
-
-**Returns:**
-- `List[Memory]`: List of matching memories
-
-**Example:**
-```python
-from datetime import datetime, timedelta
-
-# Get last week's conversations
-recent = memory.search(
-    session_id="user-123",
-    category="conversation",
-    after=datetime.now() - timedelta(days=7),
-    limit=50
-)
-```
-
----
-
-### update()
-
-Update an existing memory.
-```python
-memory.update(
-    memory_id: str,
-    content: str = None,
-    category: str = None,
-    metadata: dict = None,
-    importance: float = None
-) -> Memory
-```
-
-**Parameters:**
-- `memory_id` (str): ID of memory to update
-- `content` (str, optional): New content
-- `category` (str, optional): New category
-- `metadata` (dict, optional): New metadata
-- `importance` (float, optional): New importance score
-
-**Returns:**
-- `Memory`: Updated memory object
-
-**Example:**
-```python
-memory.update(
-    memory_id="mem_abc123",
-    content="User now prefers light mode",
-    importance=0.95
-)
-```
-
----
-
-### forget()
-
-Delete a specific memory.
-```python
-memory.forget(
-    memory_id: str
-) -> bool
-```
-
-**Parameters:**
-- `memory_id` (str): ID of memory to delete
-
-**Returns:**
-- `bool`: True if successful
-
-**Example:**
-```python
-memory.forget(memory_id="mem_abc123")
-```
-
----
-
-### forget_all()
-
-Delete all memories for a user.
-```python
-memory.forget_all(
-    session_id: str,
-    category: str = None
-) -> int
-```
-
-**Parameters:**
-- `session_id` (str): User/session identifier
-- `category` (str, optional): Only delete from this category
-
-**Returns:**
-- `int`: Number of memories deleted
-
-**Example:**
-```python
-# Delete all memories
-count = memory.forget_all(session_id="user-123")
-print(f"Deleted {count} memories")
-
-# Delete only conversations
-count = memory.forget_all(
-    session_id="user-123",
-    category="conversation"
-)
-```
-
----
-
-## Data Models
-
-### Memory
-
-The Memory object returned by Vidurai methods.
-
-**Attributes:**
-```python
-class Memory:
-    id: str                    # Unique memory ID
-    session_id: str           # User/session identifier
-    content: str              # Memory content
-    category: str             # Memory category
-    importance: float         # Importance score (0-1)
-    score: float              # Relevance score (for recall)
-    created_at: datetime      # Creation timestamp
-    updated_at: datetime      # Last update timestamp
-    metadata: dict            # Additional metadata
-    kosha: str                # Memory layer (annamaya/manomaya/vijnanamaya)
-```
-
-**Methods:**
-```python
-# Convert to dictionary
-memory.to_dict() -> dict
-
-# Convert to JSON
-memory.to_json() -> str
-```
-
----
-
-## Categories
-
-Built-in memory categories:
-
-- `preference`: User preferences and settings
-- `conversation`: Chat history and interactions
-- `fact`: Factual information about the user
-- `goal`: User goals and objectives
-- `context`: Contextual information
-- `general`: Uncategorized memories
-
-**Custom categories:**
-```python
-memory.remember(
-    session_id="user-123",
-    content="User completed Python course",
-    category="education"  # Custom category
-)
-```
-
----
-
-## Error Handling
-
-### Exceptions
-```python
-# from vidurai.exceptions (removed) import (
-    ViduraiError,           # Base exception
-    AuthenticationError,    # Invalid API key
-    MemoryNotFoundError,    # Memory doesn't exist
-    QuotaExceededError,     # Usage limit reached
-    ValidationError         # Invalid parameters
-)
-```
-
-**Example:**
-```python
-from vidurai import Vidurai
-# from vidurai.exceptions (removed) import AuthenticationError, MemoryNotFoundError
-
-try:
-    memory = Vidurai(api_key="invalid-key")
-    memory.remember(
-        session_id="user-123",
-        content="Test memory"
-    )
-except AuthenticationError:
-    print("Invalid API key")
-except MemoryNotFoundError:
-    print("Memory not found")
-except ViduraiError as e:
-    print(f"Error: {e}")
-```
-
----
-
-## Async API
-
-Asynchronous version of the API:
-```python
-from vidurai import AsyncVidurai
-
-async def main():
-    memory = AsyncVidurai(user_id="user-123")
-    
-    # Store memory
-    await memory.remember(
-        session_id="user-123",
-        content="Async memory"
-    )
-    
-    # Retrieve memories
-    memories = await memory.recall(
-        session_id="user-123",
-        query="test"
-    )
-    
-    await memory.close()
-
-# Run
-import asyncio
-asyncio.run(main())
-```
-
----
-
-## Batch Operations
-
-Process multiple memories efficiently:
-```python
-# Batch remember
-memories = memory.batch_remember(
-    session_id="user-123",
-    contents=[
-        "Memory 1",
-        "Memory 2",
-        "Memory 3"
-    ],
-    category="conversation"
-)
-
-# Batch recall
-results = memory.batch_recall(
-    session_id="user-123",
-    queries=["query1", "query2", "query3"],
-    limit=5
-)
-```
-
----
-
-## Utilities
-
-### Export/Import
-```python
-# Export memories
-data = memory.export(
-    session_id="user-123",
-    format="json"  # or "csv"
-)
-
-# Import memories
-memory.import_data(
-    session_id="user-123",
-    data=data,
-    format="json"
-)
-```
-
-### Statistics
-```python
-# Get memory statistics
-stats = memory.get_stats(session_id="user-123")
-
-print(stats)
-# {
-#   "total_memories": 150,
-#   "by_category": {"preference": 20, "conversation": 130},
-#   "by_kosha": {"annamaya": 10, "manomaya": 100, "vijnanamaya": 40},
-#   "avg_importance": 0.65,
-#   "storage_size": "2.5 MB"
-# }
-```
-
----
-
-## Next Steps
-
-- [Best Practices](./best-practices) - Production deployment guide
-- [Configuration](./configuration) - Customize Vidurai
-
----
-
-Questions? Join our [Discord community](https://discord.gg/DHdgS8eA)!
