@@ -211,6 +211,36 @@ def create_app(db: MemoryDatabase | None = None, session: FounderControlSession 
         payload = await request.json()
         return control.confirm_onboarding(str(payload.get("path", "")), str(payload.get("scope", "")), str(payload.get("display_name", "")), bool(payload.get("confirmed")))
 
+    # --- V-PROD-01 strictly read-only v3 inspector endpoints ---
+    @app.get("/api/v3/project-brief")
+    def v3_project_brief(project_path: str, budget: str = "medium", branch: str | None = None):
+        if budget not in {"small", "medium", "large"}:
+            raise HTTPException(status_code=400, detail="budget must be one of: small, medium, large")
+        resolved = os.path.abspath(project_path)
+        from vidurai.daemon.project_intelligence.brief import ProjectIntelligenceService
+
+        # Deterministic mode only on read-only HTTP inspector (no LLM dispatch)
+        brief = ProjectIntelligenceService(control.db).get_project_brief(
+            resolved,
+            branch=branch,
+            budget=budget,
+            use_local_ai=False,
+        )
+        return brief.to_dict()
+
+    @app.get("/api/v3/memory-hygiene")
+    def v3_memory_hygiene(project_path: str, archive_age_days: int = 30):
+        resolved = os.path.abspath(project_path)
+        from vidurai.core.vismriti_lifecycle import VismritiLifecycleEngine, VismritiPolicy
+
+        policy = VismritiPolicy(archive_age_days=max(1, int(archive_age_days)))
+        plan = VismritiLifecycleEngine(control.db).evaluate_project(
+            resolved,
+            policy=policy,
+            dry_run=True,
+        )
+        return plan.to_dict()
+
     return app
 
 

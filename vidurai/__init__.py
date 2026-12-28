@@ -9,8 +9,8 @@ Heavy modules are only loaded when their classes are actually accessed.
 """
 
 # Version - lightweight, safe to import immediately
-__version__ = "2.2.0"
-__version_info__ = (2, 2, 0)
+__version__ = "3.0.0b1"
+__version_info__ = (3, 0, 0, "beta", 1)
 __author__ = "Vidurai Team"
 
 # Export list (classes are lazy-loaded below)

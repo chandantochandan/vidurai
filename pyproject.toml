@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vidurai"
-version = "2.2.0"
+version = "3.0.0b1"
 description = "Vidurai — Local-First AI Memory Layer for LLMs. Give Claude, ChatGPT, and Copilot persistent context without cloud sync."
 readme = "README.md"
 license = {text = "MIT"}

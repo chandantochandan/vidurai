@@ -20,7 +20,7 @@ from vidurai.config import VIDURAI_HOME
 
 
 # Package version
-__version__ = "2.2.0"
+__version__ = "3.0.0b1"
 
 # Data directory (Path Safety Rule: ALWAYS use home directory)
 DATA_DIR = VIDURAI_HOME

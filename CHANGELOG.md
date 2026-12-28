@@ -7,6 +7,22 @@ https://semver.org/
 
 ---
 
+## [3.0.0-beta.1] — 2026-12-28
+### **Vidurai v3.0.0-beta.1 — Developer Beta Readiness**
+
+Major consolidation from legacy v2.2.0 into the local-first Context Intelligence & Governance Platform on **SQLite WAL (`TARGET_SCHEMA_VERSION = 15`) + FTS5**, requiring Python 3.12 core dependencies only (zero optional extras required).
+
+#### **Work Packages Included**
+- **`V-STAB-01` / `V-STAB-01B` — Canonical Baseline & Preflight Decoupling:** Decoupled local core preflight (`assert_core_preflight`) from external runner adapter preflight (`assert_runner_preflight`), integrated maintainer/human-control flows, removed obsolete root scripts and dead `vidurai/core/discovery.py`, and revoked a leaked test token.
+- **`V-SEC-01` — Unified Security & Governance Release Gate:** Upgraded `PIISanitizer` (vendor keys, JWT/Bearer, PEM/SSH, credentialed URLs, high-entropy KV, `>100 KB` chunked scanning), wired ingress + egress sanitization, added `UNTRUSTED_DATA_BOUNDARY` prompt-injection framing and delimiter escaping, hardened approval expiry/hash-tamper checks, enforced strict loopback URL validation, fixed event-receipt idempotency, ensured atomic `memories` + `memories_fts` + `audience_gists` deletion, and added `tests/security/test_v_sec_01_security_gate.py`.
+- **`V-CORE-01` — Canonical Context Compiler & 3-Way Eval Harness:** Added deterministic `ContextCompiler` (hard scope/supersession filters, hybrid scoring, `small`/`medium`/`large` token budgets, contradiction surfacing, graceful fallback without embeddings), enforced the storage-layer epistemic promotion firewall (`EpistemicViolationError`), unified `CapsuleService`/MCP/CLI `--budget`, and added `python -m vidurai.eval.benchmark` (`100.0%` recall, `83.8%` precision, `89.3%` token reduction, `0%` stale injection, `0` leaks).
+- **`V-AI-01` — Provider-Neutral Local Intelligence Runtime:** Added `OpenAICompatibleLocalProvider` (stdlib `urllib.request`, `LOCAL_ONLY` strict loopback routing, outbound prompt sanitization), `InferenceScheduler` (concurrency=1, RAM/swap circuit breaker), `IntelligenceRuntime` (citation validation + deterministic fallback), and `vidurai ai-status`.
+- **`V-PROJ-01` — Project Intelligence (Developer MVP):** Added macOS dynamic swap calibration (`min_swap_used_gb=4.0`), structured `DecisionRegistry` ADRs on schema v15, unified `ProjectBrief` (`ProjectIntelligenceService`), CLI (`vidurai resume`, `vidurai decide`, `vidurai decisions`), and 3 MCP tools (`get_project_brief`, `list_project_decisions`, `record_project_decision`).
+- **`V-VISM-01` — Vismriti 3.0 Lifecycle & Portable Cold Archives:** Added stdlib `PortableArchiver` (`.jsonl.gz` with SHA-256 verification and hard-delete purge propagation), `VismritiLifecycleEngine` (protected pins/`user_confirmed` decisions, duplicate consolidation, deterministic contradiction detection), upgraded `vidurai hygiene [--apply]`, `vidurai restore <archive_id>`, read-only MCP `get_memory_hygiene_report` (**31 total MCP tools**), and `python -m vidurai.eval.vismriti_benchmark` (`91.3%` noise reduction, `100.0%` survival/fidelity, `0` resurrections).
+- **`V-PROD-01` — Developer Beta Readiness (`3.0.0b1`):** Added WAL-safe `vidurai/core/backup.py` (excludes credentials by default, TarSlip/ZipSlip defense, SHA-256 verification), developer onboarding/diagnostics CLI (`vidurai init`, `vidurai doctor`, `vidurai backup`, `vidurai backup-restore`), read-only loopback inspector endpoints (`GET /api/v3/project-brief`, `GET /api/v3/memory-hygiene`), deprecation notice on legacy `vidurai/mcp_server.py`, version alignment to `3.0.0b1`, and refreshed `README.md`, `ARCHITECTURE.md`, and `docs/BENCHMARKS.md`.
+
+---
+
 ## [2.0.0] — 2025-01-XX
 ### **The Vidurai Architecture Rewrite (SF-V2 Release)**
 

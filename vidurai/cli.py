@@ -37,7 +37,7 @@ from vidurai.config import VIDURAI_HOME
 
 # Version - hardcoded to avoid vidurai/__init__.py heavy loading
 # This MUST match vidurai/__version__.py
-__version__ = "2.2.0"
+__version__ = "3.0.0b1"
 
 
 # ============================================================================
@@ -2659,6 +2659,301 @@ def decisions_cmd(project_path, include_all, scope):
         click.echo(f"[#{d.decision_id}] [{d.confirmation_status}] ({d.scope}) {d.statement}{sup}")
         if d.rationale:
             click.echo(f"    Rationale: {d.rationale}")
+
+
+@cli.command("init")
+@click.option("--path", "project_path", default=".", help="Project path to initialize (default: current directory)")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Output machine-readable JSON")
+def init_cmd(project_path, as_json):
+    """Idempotently initialize VIDURAI_HOME, schema v15, and project registration (V-PROD-01)."""
+    from vidurai.config import get_vidurai_home
+    from vidurai.daemon.identity import resolve_project_identity
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.storage.migrations import TARGET_SCHEMA_VERSION, get_current_version
+
+    resolved_path = os.path.abspath(project_path)
+    home = get_vidurai_home()
+    home.mkdir(parents=True, exist_ok=True)
+    db_path = home / "memory.db"
+
+    identity = resolve_project_identity(resolved_path)
+    db = MemoryDatabase(db_path=db_path)
+    try:
+        pid = db.get_or_create_project(resolved_path, identity=identity if not identity.get("ambiguous") else None)
+        with db.get_connection_for_reading() as conn:
+            row = conn.execute(
+                "SELECT project_uuid, name FROM projects WHERE id = ?",
+                (pid,),
+            ).fetchone()
+            schema_version = get_current_version(conn)
+            journal_row = conn.execute("PRAGMA journal_mode").fetchone()
+            journal_mode = str(journal_row[0]).lower() if journal_row else "unknown"
+    finally:
+        db.close()
+
+    project_uuid = str(row[0]) if row and row[0] else str(identity.get("project_uuid") or "")
+    project_name = str(row[1]) if row and row[1] else Path(resolved_path).name
+
+    mcp_snippet = {
+        "mcpServers": {
+            "vidurai": {
+                "command": "vidurai",
+                "args": ["mcp-gateway"],
+            }
+        }
+    }
+    payload = {
+        "status": "initialized",
+        "vidurai_version": __version__,
+        "vidurai_home": str(home),
+        "db_path": str(db_path),
+        "schema_version": schema_version,
+        "target_schema_version": TARGET_SCHEMA_VERSION,
+        "journal_mode": journal_mode,
+        "project_id": pid,
+        "project_name": project_name,
+        "project_path": resolved_path,
+        "project_uuid": project_uuid,
+        "identity_mode": "git_canonical" if not identity.get("ambiguous") else "path_alias",
+        "mcp_config": mcp_snippet,
+        "next_commands": [
+            f'vidurai doctor --path "{resolved_path}"',
+            f'vidurai decide "Adopt SQLite WAL storage" --rationale "Local-first reliability" --confirmed --path "{resolved_path}"',
+            f'vidurai resume --path "{resolved_path}"',
+        ],
+    }
+
+    if as_json:
+        click.echo(json.dumps(payload, indent=2, ensure_ascii=False))
+        return
+
+    click.echo(f"Vidurai v{__version__} initialized.")
+    click.echo(f"  VIDURAI_HOME:   {home}")
+    click.echo(f"  Database:       {db_path} (schema v{schema_version}, journal={journal_mode})")
+    click.echo(f"  Project:        {project_name} ({resolved_path})")
+    click.echo(f"  Project UUID:   {project_uuid or '(pending git anchor)'}")
+    click.echo(f"  Identity Mode:  {payload['identity_mode']}")
+    click.echo("")
+    click.echo("MCP Gateway Config (31-tool stdio server):")
+    click.echo(json.dumps(mcp_snippet, indent=2))
+    click.echo("")
+    click.echo("Next steps:")
+    for cmd in payload["next_commands"]:
+        click.echo(f"  {cmd}")
+
+
+@cli.command("doctor")
+@click.option("--path", "project_path", default=".", help="Project path to inspect (default: current directory)")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Output machine-readable JSON")
+def doctor_cmd(project_path, as_json):
+    """Run read-only core, security, FTS5, local AI, and optional extras diagnostics (V-PROD-01)."""
+    import importlib.util
+    from vidurai.config import get_vidurai_home
+    from vidurai.core.ingestion.sanitizer import PIISanitizer
+    from vidurai.core.preflight import run_core_preflight
+    from vidurai.core.providers.config import LocalInferenceConfig
+    from vidurai.core.providers.openai_compatible import OpenAICompatibleLocalProvider
+    from vidurai.core.providers.scheduler import InferenceScheduler
+    from vidurai.storage.database import MemoryDatabase
+    from vidurai.storage.migrations import TARGET_SCHEMA_VERSION
+
+    home = get_vidurai_home()
+    db_path = home / "memory.db"
+    checks = []
+    core_ok = True
+
+    def _add_check(name: str, ok: bool, detail: str, *, required: bool = True):
+        nonlocal core_ok
+        if required and not ok:
+            core_ok = False
+        checks.append({
+            "name": name,
+            "status": "PASS" if ok else ("FAIL" if required else "INFO"),
+            "required": required,
+            "detail": detail,
+        })
+
+    # 1. Python runtime
+    py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    _add_check("python_runtime", sys.version_info >= (3, 12), f"Python {py_ver}", required=True)
+
+    # 2. VIDURAI_HOME
+    _add_check("vidurai_home", bool(str(home).strip()), f"{home} (exists={home.exists()})", required=True)
+
+    # 3. Core preflight (WAL + schema v15) & FTS5 health (strictly read-only if DB exists)
+    if db_path.exists():
+        import sqlite3
+        try:
+            db = MemoryDatabase(db_path=db_path)
+            try:
+                pf = run_core_preflight(db)
+                _add_check(
+                    "core_preflight",
+                    pf.status == "READY",
+                    f"{pf.status}: schema={pf.db_schema_version}/{TARGET_SCHEMA_VERSION}, journal={pf.journal_mode}"
+                    + (f" ({pf.reason})" if pf.reason else ""),
+                    required=True,
+                )
+                with db.get_connection_for_reading() as conn:
+                    fts_row = conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name='memories_fts'"
+                    ).fetchone()
+                    if fts_row is None:
+                        _add_check("fts5_health", False, "memories_fts table missing", required=True)
+                    else:
+                        cnt = conn.execute("SELECT COUNT(*) FROM memories_fts").fetchone()[0]
+                        _add_check("fts5_health", True, f"memories_fts present ({cnt} indexed rows)", required=True)
+            finally:
+                db.close()
+        except Exception as exc:
+            _add_check("core_preflight", False, f"Failed core DB check: {exc}", required=True)
+            _add_check("fts5_health", False, "Skipped due to core DB failure", required=True)
+    else:
+        _add_check(
+            "core_preflight",
+            True,
+            f"memory.db not yet created at {db_path} (run `vidurai init` to create)",
+            required=True,
+        )
+        _add_check("fts5_health", True, "Skipped (database not initialized yet)", required=False)
+
+    # 4. PIISanitizer self-check (synthetic test value — never a real secret)
+    sanitizer = PIISanitizer()
+    probe = "test_key=sk-" + "A" * 32
+    redacted = sanitizer.clean(probe)
+    sanitizer_ok = ("sk-" + "A" * 32) not in redacted
+    _add_check(
+        "pii_sanitizer",
+        sanitizer_ok,
+        f"active ({len(sanitizer.get_pattern_names())} named patterns)" if sanitizer_ok else "redaction self-check failed",
+        required=True,
+    )
+
+    # 5. Optional local AI runtime + calibrated RAM/swap breaker
+    config = LocalInferenceConfig.from_env()
+    scheduler = InferenceScheduler(config)
+    snap = scheduler.get_resource_snapshot()
+    ai_detail = (
+        f"base_url={config.base_url}, enabled={config.enabled}, "
+        f"breaker={snap['state']}, ram={snap['ram_percent']:.1f}%, swap={snap['swap_percent']:.1f}%"
+    )
+    ai_available = False
+    if config.enabled and config.validate_local_binding():
+        hs = OpenAICompatibleLocalProvider(config).health_check(timeout=2.0)
+        ai_available = hs.available
+        ai_detail += f", reachable={hs.available}"
+        if hs.available:
+            ai_detail += f", models={len(hs.models)}, latency={hs.latency_ms:.1f}ms"
+        else:
+            ai_detail += f" ({hs.error or 'unreachable'})"
+    _add_check("local_ai_runtime", ai_available, ai_detail, required=False)
+
+    # 6. Optional extras inspection (zero required extras for core beta)
+    extras_probes = {
+        "ai": ["openai", "tiktoken", "langchain", "llama_index"],
+        "local-embeddings": ["sentence_transformers", "sqlite_vec", "torch"],
+        "archival": ["pandas", "pyarrow", "duckdb"],
+        "ingestion": ["ijson"],
+    }
+    extras_status = {}
+    for extra_name, mods in extras_probes.items():
+        installed = all(importlib.util.find_spec(m) is not None for m in mods)
+        extras_status[extra_name] = installed
+        _add_check(
+            f"extra:{extra_name}",
+            installed,
+            "installed" if installed else "not installed (optional)",
+            required=False,
+        )
+
+    report = {
+        "status": "OK" if core_ok else "FAIL",
+        "vidurai_version": __version__,
+        "target_schema_version": TARGET_SCHEMA_VERSION,
+        "vidurai_home": str(home),
+        "project_path": os.path.abspath(project_path),
+        "checks": checks,
+        "optional_extras": extras_status,
+        "local_ai": {
+            "base_url": config.base_url,
+            "enabled": config.enabled,
+            "available": ai_available,
+            "circuit_breaker": str(snap["state"]),
+            "ram_percent": float(snap["ram_percent"]),
+            "swap_percent": float(snap["swap_percent"]),
+            "swap_used_gb": snap["swap_used_gb"],
+            "swap_total_gb": snap["swap_total_gb"],
+        },
+    }
+
+    if as_json:
+        click.echo(json.dumps(report, indent=2, ensure_ascii=False))
+    else:
+        click.echo(f"Vidurai Doctor (v{__version__}, schema target v{TARGET_SCHEMA_VERSION}): {report['status']}")
+        for item in checks:
+            tag = f"[{item['status']}]"
+            click.echo(f"  {tag:6s} {item['name']}: {item['detail']}")
+
+    if not core_ok:
+        sys.exit(1)
+
+
+@cli.command("backup")
+@click.option("--output", "output_path", default=None, help="Output .tar.gz path (default: $VIDURAI_HOME/backups/...)")
+@click.option("--include-credentials", is_flag=True, default=False, help="Include credential/token files (OFF by default for safety)")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Output machine-readable JSON")
+def backup_cmd(output_path, include_credentials, as_json):
+    """Create a WAL-safe, SHA-256 checksummed backup of VIDURAI_HOME (V-PROD-01)."""
+    from vidurai.config import get_vidurai_home
+    from vidurai.core.backup import BackupError, create_backup
+
+    home = get_vidurai_home()
+    try:
+        res = create_backup(home, output_path=output_path, include_credentials=include_credentials)
+    except BackupError as exc:
+        click.echo(f"Backup failed: {exc}", err=True)
+        sys.exit(1)
+
+    if as_json:
+        click.echo(json.dumps(res.to_dict(), indent=2, ensure_ascii=False))
+        return
+
+    click.echo(f"Backup created: {res.archive_path}")
+    click.echo(f"  Size:              {res.size_bytes} bytes")
+    click.echo(f"  Files included:    {res.file_count}")
+    click.echo(f"  Schema version:    {res.schema_version}")
+    click.echo(f"  Manifest SHA-256:  {res.manifest_sha256}")
+    if res.files_excluded_credentials:
+        click.echo(f"  Excluded secrets:  {', '.join(res.files_excluded_credentials)}")
+
+
+@cli.command("backup-restore")
+@click.argument("archive_path")
+@click.option("--target-home", default=None, help="Destination VIDURAI_HOME (default: current VIDURAI_HOME)")
+@click.option("--force", is_flag=True, default=False, help="Allow overwriting an existing non-empty memory.db")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Output machine-readable JSON")
+def backup_restore_cmd(archive_path, target_home, force, as_json):
+    """Verify SHA-256/path-safety and restore a Vidurai backup bundle (V-PROD-01)."""
+    from vidurai.config import get_vidurai_home
+    from vidurai.core.backup import BackupError, restore_backup
+
+    dest = Path(target_home) if target_home else get_vidurai_home()
+    try:
+        res = restore_backup(archive_path, dest, force=force)
+    except BackupError as exc:
+        click.echo(f"Backup restore failed: {exc}", err=True)
+        sys.exit(1)
+
+    if as_json:
+        click.echo(json.dumps(res.to_dict(), indent=2, ensure_ascii=False))
+        return
+
+    click.echo(f"Backup restored to: {res.target_home}")
+    click.echo(f"  Files restored:    {res.file_count}")
+    click.echo(f"  Schema version:    {res.schema_version}")
+    click.echo(f"  Integrity check:   {res.integrity_check}")
+    if res.forced_overwrite:
+        click.echo("  Overwrite:         forced (--force)")
 
 
 if __name__ == '__main__':

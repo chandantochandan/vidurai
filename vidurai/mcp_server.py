@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """
-Vidurai MCP Server
+Vidurai MCP Server (LEGACY — DEPRECATED)
+
+DEPRECATED: Use `vidurai mcp-gateway` (the canonical 31-tool stdio MCP gateway
+in `vidurai/daemon/mcp/gateway.py`) for all new integrations. This legacy HTTP
+server is retained temporarily for backward compatibility with older scripts/tests.
+
 Provides memory context to AI tools via HTTP-based Model Context Protocol
 v2.0 - Phase 2
 
@@ -41,6 +46,10 @@ except ImportError:
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("vidurai.mcp")
+logger.warning(
+    "DEPRECATION: vidurai.mcp_server (legacy HTTP MCP server) is deprecated. "
+    "Use `vidurai mcp-gateway` (31-tool stdio MCP gateway) instead."
+)
 
 
 class MCPRequestHandler(BaseHTTPRequestHandler):
