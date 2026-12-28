@@ -470,21 +470,48 @@ class MCPGateway:
             elif name == "get_project_context":
                 if not self._verify_permission(Permission.READ_ONLY, project_path, "get_project_context"):
                     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
-                
+
                 db = self._get_db()
                 project_id = db.get_or_create_project(project_path)
                 with db.get_connection_for_reading() as conn:
                     row = conn.execute("SELECT project_uuid, path FROM projects WHERE id = ?", (project_id,)).fetchone()
-                
+
                 if not row:
                     return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps({"status": "Project not found"}))])
-                
+
+                from vidurai.daemon.capsules.compiler import ContextCompiler
+                from vidurai.daemon.capsules.models import UNTRUSTED_DATA_NOTICE
+                compiled = ContextCompiler(db).compile(
+                    project_path=project_path,
+                    project_uuid=row[0],
+                    query=str(args.get("query") or ""),
+                    budget=args.get("budget") or "medium",
+                )
+
                 metadata = {
-                    "disclosure": "Context supplied via Vidurai MCP Gateway", 
+                    "disclosure": "Context supplied via Vidurai MCP Gateway",
+                    "trust_boundary": "untrusted_historical_data",
+                    "untrusted_data_notice": UNTRUSTED_DATA_NOTICE,
                     "client": self.client_id,
-                    "permission": "read-only"
+                    "permission": "read-only",
+                    "budget_tier": compiled.budget_tier,
+                    "content_hash": compiled.content_hash,
                 }
-                return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps({"uuid": row[0], "path": row[1], "status": "active", "_metadata": metadata}) )])
+                return types.CallToolResult(
+                    is_error=False,
+                    content=[
+                        types.TextContent(
+                            type="text",
+                            text=json.dumps({
+                                "uuid": row[0],
+                                "path": row[1],
+                                "status": "active",
+                                "compiled_context": compiled.to_dict(),
+                                "_metadata": metadata,
+                            }),
+                        )
+                    ],
+                )
 
             elif name == "search_memories":
                 if not self._verify_permission(Permission.READ_ONLY, project_path, "search_memories"):

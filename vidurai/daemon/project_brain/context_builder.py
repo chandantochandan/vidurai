@@ -2,6 +2,11 @@
 """
 PHASE 3: SMART CONTEXT BUILDER
 Builds different contexts based on user's current activity
+
+DEPRECATED (V-CORE-01):
+    `vidurai.daemon.capsules.compiler.ContextCompiler` is now the single
+    canonical context builder for Capsules, MCP, and CLI. Retained temporarily
+    for legacy ProjectBrain/daemon callers only.
 """
 
 import logging

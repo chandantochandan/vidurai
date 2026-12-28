@@ -33,6 +33,31 @@ from vidurai.storage.migrations import run_migrations
 logger = logging.getLogger("vidurai.storage")
 
 
+class EpistemicViolationError(ValueError):
+    """Raised when an unverified/ai_inferred claim attempts to supersede observed or user_confirmed truth."""
+
+
+_EPISTEMIC_LEVELS = {
+    "ai_inferred": 1,
+    "inferred": 1,
+    "interpreted": 1,
+    "unconfirmed": 1,
+    "observed": 2,
+    "verified": 2,
+    "confirmed": 3,
+    "user_confirmed": 3,
+}
+
+
+def normalize_epistemic_status(raw_status: Optional[str]) -> str:
+    val = str(raw_status or "").strip().lower()
+    if val in {"confirmed", "user_confirmed"}:
+        return "user_confirmed"
+    if val in {"observed", "verified"}:
+        return "observed"
+    return "ai_inferred"
+
+
 class SalienceLevel(Enum):
     """Memory importance levels aligned with Three-Kosha architecture"""
     CRITICAL = 5
@@ -758,6 +783,92 @@ class MemoryDatabase:
         except Exception as e:
             logger.error(f"Error updating memory aggregation: {e}")
             return False
+
+    def update_memory_epistemic_state(
+        self,
+        memory_id: int,
+        new_status: str,
+        *,
+        superseded_by: Optional[int] = None,
+        source_status: Optional[str] = None,
+        human_confirmed: bool = False,
+    ) -> bool:
+        """
+        Update a memory's confirmation_status / superseded_by with the V-CORE-01
+        Epistemic Promotion Firewall enforced at the storage boundary:
+        an ai_inferred claim MUST NOT supersede or downgrade an observed or
+        user_confirmed memory without explicit human confirmation.
+        """
+        with self.get_connection_for_reading() as conn:
+            row = conn.execute(
+                "SELECT id, confirmation_status, category FROM memories WHERE id = ?",
+                (memory_id,),
+            ).fetchone()
+            if not row:
+                raise ValueError(f"Memory {memory_id} not found")
+            target_norm = normalize_epistemic_status(row["confirmation_status"])
+            if str(row["category"] or "").lower() == "evidence" and target_norm == "ai_inferred":
+                target_norm = "observed"
+
+            src_norm = None
+            if superseded_by is not None:
+                if source_status is not None:
+                    src_norm = normalize_epistemic_status(source_status)
+                else:
+                    srow = conn.execute(
+                        "SELECT confirmation_status FROM memories WHERE id = ?",
+                        (superseded_by,),
+                    ).fetchone()
+                    if not srow:
+                        raise ValueError(f"Superseding memory {superseded_by} not found")
+                    src_norm = normalize_epistemic_status(srow["confirmation_status"])
+
+        target_rank = _EPISTEMIC_LEVELS.get(target_norm, 1)
+
+        if superseded_by is not None and not human_confirmed:
+            src_rank = _EPISTEMIC_LEVELS.get(src_norm or "ai_inferred", 1)
+            if target_rank >= 2 and src_rank < 2:
+                raise EpistemicViolationError(
+                    f"Epistemic firewall blocked '{src_norm}' memory {superseded_by} "
+                    f"from superseding '{target_norm}' memory {memory_id} without human confirmation."
+                )
+
+        if new_status.strip().lower() != "superseded" and not human_confirmed:
+            new_norm = normalize_epistemic_status(new_status)
+            if target_rank >= 2 and _EPISTEMIC_LEVELS.get(new_norm, 1) < target_rank:
+                raise EpistemicViolationError(
+                    f"Epistemic firewall blocked downgrading '{target_norm}' memory {memory_id} "
+                    f"to '{new_norm}' without human confirmation."
+                )
+
+        if superseded_by is not None:
+            self._enqueue(
+                "UPDATE memories SET confirmation_status = ?, superseded_by = ? WHERE id = ?",
+                (new_status, superseded_by, memory_id),
+            ).result()
+        else:
+            self._enqueue(
+                "UPDATE memories SET confirmation_status = ? WHERE id = ?",
+                (new_status, memory_id),
+            ).result()
+        return True
+
+    def supersede_memory(
+        self,
+        memory_id: int,
+        replacement_memory_id: int,
+        *,
+        source_status: Optional[str] = None,
+        human_confirmed: bool = False,
+    ) -> bool:
+        """Firewall-enforced helper to mark memory_id superseded by replacement_memory_id."""
+        return self.update_memory_epistemic_state(
+            memory_id,
+            "superseded",
+            superseded_by=replacement_memory_id,
+            source_status=source_status,
+            human_confirmed=human_confirmed,
+        )
 
     def delete_memory(self, memory_id: int) -> bool:
         """

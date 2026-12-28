@@ -48,16 +48,23 @@ class CapsuleItem:
     source_id: Optional[str] = None
     inclusion_reason: Optional[str] = None
     provenance: Optional[str] = None
-    
+    score_breakdown: Optional[Dict[str, float]] = None
+    epistemic_status: Optional[str] = None
+
     def to_dict(self):
-        return {
+        data = {
             "item_id": self.item_id,
             "category": self.category.value,
             "content": self.content,
             "source_id": self.source_id,
             "inclusion_reason": self.inclusion_reason,
-            "provenance": self.provenance
+            "provenance": self.provenance,
         }
+        if self.score_breakdown is not None:
+            data["score_breakdown"] = {k: round(v, 6) for k, v in self.score_breakdown.items()}
+        if self.epistemic_status is not None:
+            data["epistemic_status"] = self.epistemic_status
+        return data
 
 @dataclass
 class CapsuleExcludedItem:

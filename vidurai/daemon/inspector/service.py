@@ -162,16 +162,23 @@ class InspectorService:
             self.log_audit("resolve_contradiction", str(contradiction_id), project_uuid, client_id, "success", f"Accepted {accepted_memory_id}")
         return success
 
-    def supersede_memory(self, memory_id: int, new_gist: str, new_category: str, client_id: str, project_path: str, project_uuid: str) -> bool:
-        """Supersede a memory with a new interpretation."""
+    def supersede_memory(self, memory_id: int, new_gist: str, new_category: str, client_id: str, project_path: str, project_uuid: str, *, source_status: str = "user_confirmed", human_confirmed: bool = True) -> bool:
+        """Supersede a memory with a new interpretation (enforces V-CORE-01 epistemic firewall)."""
+        from vidurai.storage.database import EpistemicViolationError, normalize_epistemic_status
         conn = self.db.get_connection_for_reading()
         try:
-            cursor = conn.execute("SELECT project_id, verbatim, event_type, file_path, line_number, tags, category FROM memories WHERE id = ?", (memory_id,))
+            cursor = conn.execute("SELECT project_id, verbatim, event_type, file_path, line_number, tags, category, confirmation_status FROM memories WHERE id = ?", (memory_id,))
             row = cursor.fetchone()
             if not row:
                 raise ValueError("Memory not found.")
             if row['category'] == 'evidence':
                 raise ValueError("Cannot supersede evidence.")
+            target_norm = normalize_epistemic_status(row['confirmation_status'])
+            src_norm = normalize_epistemic_status(source_status)
+            if target_norm in {"observed", "user_confirmed"} and src_norm == "ai_inferred" and not human_confirmed:
+                raise EpistemicViolationError(
+                    f"Cannot supersede '{target_norm}' memory {memory_id} with unconfirmed 'ai_inferred' interpretation."
+                )
         finally:
             conn.close()
 

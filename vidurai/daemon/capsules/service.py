@@ -22,79 +22,39 @@ class CapsuleService:
         requested_categories: List[CapsuleCategory],
         max_items: int,
         branch: Optional[str] = None,
+        budget: str = "medium",
     ) -> tuple[List[CapsuleItem], List[CapsuleExcludedItem], str]:
-        project_id = self.db.get_or_create_project(project_path)
-        
-        with self.db.get_connection_for_reading() as conn:
-            mem_rows = conn.execute("SELECT id, event_type, salience, tags, gist FROM memories WHERE project_id = ?", (project_id,)).fetchall()
-            
-        memories = [dict(r) for r in mem_rows]
-        
-        items = []
-        excluded_items = []
-        task_keywords = set(task.lower().split()) if task else set()
-        
-        for mem in memories:
-            mem_id = mem['id']
-            tags = mem.get('tags') or ''
-            gist = mem['gist']
-            
-            cat = CapsuleCategory.WORKING
-            if 'evidence' in tags:
-                cat = CapsuleCategory.EVIDENCE
-            if 'decision' in tags:
-                cat = CapsuleCategory.DECISION
-            if 'interpretation' in tags:
-                cat = CapsuleCategory.INTERPRETATION
-            if 'recommendation' in tags:
-                cat = CapsuleCategory.RECOMMENDATION
-            if 'contradict' in tags:
-                cat = CapsuleCategory.CONTRADICTION
-            if 'unresolved' in tags:
-                cat = CapsuleCategory.UNRESOLVED
-                
-            is_relevant = True
-            if task_keywords:
-                gist_lower = gist.lower()
-                is_relevant = any(kw in gist_lower for kw in task_keywords)
-                
-            if not is_relevant:
-                excluded_items.append(CapsuleExcludedItem(
-                    item_id=str(uuid.uuid4()),
-                    exclusion_reason="Not relevant to task"
-                ))
-                continue
-                
-            if cat in requested_categories:
-                if len(items) < max_items:
-                    from vidurai.core.ingestion.sanitizer import sanitize_text
-                    from .models import escape_framing_delimiters
-                    safe_content = escape_framing_delimiters(sanitize_text(gist))
+        from .compiler import ContextCompiler
 
-                    items.append(CapsuleItem(
-                        item_id=str(uuid.uuid4()),
-                        category=cat,
-                        content=safe_content,
-                        source_id=str(mem_id),
-                        inclusion_reason="Matches requested category, project, and task relevance",
-                        provenance=f"vidurai://memory/{mem_id}"
-                    ))
-                else:
-                    excluded_items.append(CapsuleExcludedItem(
-                        item_id=str(uuid.uuid4()),
-                        exclusion_reason="Exceeds requested budget"
-                    ))
-            else:
-                excluded_items.append(CapsuleExcludedItem(
-                    item_id=str(uuid.uuid4()),
-                    exclusion_reason=f"Category {cat.value} not requested"
-                ))
-                
-        # Compute temporary hash
+        # Ensure project row exists when project_path is supplied (legacy contract)
+        if project_path:
+            self.db.get_or_create_project(project_path)
+
+        compiler = ContextCompiler(self.db)
+        compiled = compiler.compile(
+            project_path=project_path,
+            project_uuid=project_uuid,
+            branch=branch,
+            query=task,
+            budget=budget,
+            max_items=max_items,
+            allowed_categories=requested_categories,
+        )
+
+        items = [ci.to_capsule_item() for ci in compiled.items]
+        excluded_items = compiled.excluded_items
+
+        # Compute ContextCapsule hash using persisted capsule fields
         temp_capsule = ContextCapsule(
-            capsule_id="temp", client_id="temp", project_uuid=project_uuid,
-            branch=branch, task=task, content_hash="", status=CapsuleStatus.PREVIEW,
-            items=items, excluded_items=excluded_items
+            capsule_id="temp",
+            client_id="temp",
+            project_uuid=project_uuid,
+            branch=branch,
+            task=task,
+            content_hash="",
+            status=CapsuleStatus.PREVIEW,
+            items=items,
+            excluded_items=excluded_items,
         )
         return items, excluded_items, temp_capsule.compute_hash()
 
@@ -106,13 +66,21 @@ class CapsuleService:
         task: str,
         requested_categories: List[CapsuleCategory],
         max_items: int = 50,
-        project_path: str = ""
+        project_path: str = "",
+        budget: str = "medium",
     ) -> ContextCapsule:
         """
-        Generate a Context Capsule preview by selecting minimum sufficient truth from the DB.
+        Generate a Context Capsule preview by delegating retrieval, ranking,
+        contradiction surfacing, sanitization, and budgeting to ContextCompiler.
         """
         items, excluded_items, content_hash = self._build_preview_state(
-            project_path, project_uuid, task, requested_categories, max_items, branch=branch
+            project_path,
+            project_uuid,
+            task,
+            requested_categories,
+            max_items,
+            branch=branch,
+            budget=budget,
         )
         
         capsule_id = str(uuid.uuid4())
@@ -239,7 +207,10 @@ class CapsuleService:
 
         # Preserve budget cap only if the original preview actually hit budget truncation;
         # otherwise use a high ceiling so newly added matching records trigger staleness rejection.
-        was_budget_capped = any(e.exclusion_reason == "Exceeds requested budget" for e in capsule.excluded_items)
+        was_budget_capped = any(
+            e.exclusion_reason in {"budget_exceeded", "Exceeds requested budget"}
+            for e in capsule.excluded_items
+        )
         max_items = len(capsule.items) if was_budget_capped else 1_000_000
         _, _, current_hash = self._build_preview_state(
             project_path, capsule.project_uuid, capsule.task, requested_cats, max_items, branch=capsule.branch

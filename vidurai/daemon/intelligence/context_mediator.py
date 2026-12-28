@@ -3,6 +3,11 @@ Vidurai Context Mediator
 The intelligence that understands what both human and AI need
 Philosophy: विस्मृति भी विद्या है (Forgetting too is knowledge)
 
+DEPRECATED (V-CORE-01):
+    `vidurai.daemon.capsules.compiler.ContextCompiler` is now the single
+    canonical context builder for Capsules, MCP, and CLI. Retained temporarily
+    for legacy daemon/browser-bridge callers only.
+
 This is the philosophical core of Vidurai:
 - Understands what the user is doing (state detection)
 - Predicts what they forgot to mention (context awareness)

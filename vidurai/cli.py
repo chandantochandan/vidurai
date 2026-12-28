@@ -686,20 +686,28 @@ def recall(project, query, limit, min_salience, audience):
 @click.option('--project', default='.', help='Project path (default: current directory)')
 @click.option('--query', help='Context query to filter relevant memories')
 @click.option('--max-tokens', default=2000, help='Maximum tokens in output')
+@click.option('--budget', type=click.Choice(['small', 'medium', 'large']), default='medium',
+              help='Canonical ContextCompiler budget tier (small=1000, medium=2500, large=6000)')
 @click.option('--audience', type=click.Choice(['developer', 'ai', 'manager', 'personal']),
               help='Audience perspective for gists (Phase 5: Multi-Audience)')
 @click.option('--show-hints/--no-hints', default=True, help='Show proactive hints (Phase 6.6)')
 @click.option('--max-hints', default=3, help='Maximum number of hints to display')
-def context(project, query, max_tokens, audience, show_hints, max_hints):
+def context(project, query, max_tokens, budget, audience, show_hints, max_hints):
     """Get formatted context for AI tools (Claude Code, ChatGPT, etc.)"""
     # [CTO Mandate] Canonicalize path to prevent split-brain projects
     project = os.path.abspath(project)
     try:
-        # Lazy import
-        from vidurai.vismriti_memory import VismritiMemory
-        
-        memory = VismritiMemory(project_path=project)
-        ctx = memory.get_context_for_ai(query=query, max_tokens=max_tokens, audience=audience)
+        from vidurai.storage.database import MemoryDatabase
+        from vidurai.daemon.capsules.compiler import ContextCompiler
+
+        db = MemoryDatabase()
+        compiled = ContextCompiler(db).compile(
+            project_path=project,
+            query=query or "",
+            budget=budget,
+            max_tokens=max_tokens,
+        )
+        ctx = compiled.to_markdown()
 
         click.echo(ctx)
 
@@ -991,9 +999,11 @@ def mcp_install(dry_run, status):
 @click.option('--project', default='.', help='Project path (default: current directory)')
 @click.option('--query', help='Context query to filter relevant memories')
 @click.option('--max-tokens', default=2000, help='Maximum tokens in output')
+@click.option('--budget', type=click.Choice(['small', 'medium', 'large']), default='medium',
+              help='Canonical ContextCompiler budget tier (small=1000, medium=2500, large=6000)')
 @click.option('--audience', type=click.Choice(['developer', 'ai', 'manager', 'personal']),
               help='Audience perspective for gists')
-def get_context_json(project, query, max_tokens, audience):
+def get_context_json(project, query, max_tokens, budget, audience):
     """Get project context as JSON (stdout only, for piping)
 
     This command outputs ONLY valid JSON to stdout, making it suitable
@@ -1014,19 +1024,28 @@ def get_context_json(project, query, max_tokens, audience):
         if query:
             print(f"[Vidurai] Query filter: {query}", file=sys.stderr)
 
-        # Lazy import
-        from vidurai.vismriti_memory import VismritiMemory
-        
-        memory = VismritiMemory(project_path=project)
-        ctx = memory.get_context_for_ai(query=query, max_tokens=max_tokens, audience=audience)
+        from vidurai.storage.database import MemoryDatabase
+        from vidurai.daemon.capsules.compiler import ContextCompiler
+
+        db = MemoryDatabase()
+        compiled = ContextCompiler(db).compile(
+            project_path=project,
+            query=query or "",
+            budget=budget,
+            max_tokens=max_tokens,
+        )
+        ctx = compiled.to_markdown()
 
         # Build JSON output
         output = {
             "project": str(Path(project).resolve()),
             "query": query,
             "audience": audience,
+            "budget": compiled.budget_tier,
             "max_tokens": max_tokens,
+            "content_hash": compiled.content_hash,
             "context": ctx,
+            "compiled_context": compiled.to_dict(),
             "timestamp": datetime.now().isoformat(),
             "version": __version__
         }
