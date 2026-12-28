@@ -346,6 +346,17 @@ class MCPGateway:
                     "required": ["project_path", "statement", "rationale"],
                 },
             ),
+            types.Tool(
+                name="get_memory_hygiene_report",
+                description="Read-only Vismriti 3.0 dry-run hygiene report (active count, protected decisions, duplicate clusters, archival candidates, open contradictions, recent forgetting ledger entries).",
+                inputSchema={
+                    "type": "object",
+                    "properties": {
+                        "project_path": {"type": "string"},
+                    },
+                    "required": ["project_path"],
+                },
+            ),
         ])
         return types.ListToolsResult(tools=tools)
 
@@ -388,6 +399,7 @@ class MCPGateway:
             "get_agent_capability_contract", "get_current_project_state", "get_current_task",
             "get_agent_session", "get_handoff", "get_project_drag_findings", "get_task_drag_assessment", "get_task_health", "get_active_drag_advisories", "submit_work_report", "submit_review_report", "get_my_assignment", "get_pending_handoffs", "acknowledge_handoff", "establish_reviewer_session",
             "get_project_brief", "list_project_decisions", "record_project_decision",
+            "get_memory_hygiene_report",
         }
 
         if name not in contract_tools and not project_path.startswith("/"):
@@ -931,6 +943,13 @@ class MCPGateway:
                         Permission.MEMORY_MUTATION.value, "denied", str(e)
                     )
                     return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=f"Error: {e}")])
+
+            elif name == "get_memory_hygiene_report":
+                from vidurai.core.vismriti_lifecycle import VismritiLifecycleEngine
+                if not self._verify_permission(Permission.READ_ONLY, project_path, "get_memory_hygiene_report"):
+                    return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="Error: Permission denied.")])
+                plan = VismritiLifecycleEngine(self._get_db()).evaluate_project(project_path, dry_run=True)
+                return types.CallToolResult(is_error=False, content=[types.TextContent(type="text", text=json.dumps(plan.to_dict()))])
 
             else:
                 return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=f"Error: Unknown tool '{name}'.")])

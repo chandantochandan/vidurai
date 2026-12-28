@@ -141,8 +141,7 @@ class VismritiEngine:
         """Redundancy Gate - Forget duplicate information"""
         existing_memories = context.get("existing_memories", [])
         
-        # Simple duplicate check for now
-        # TODO: Implement semantic similarity
+        # Legacy exact check; canonical near-duplicate clustering lives in VismritiLifecycleEngine (V-VISM-01).
         for existing in existing_memories:
             if memory.content == existing.content:
                 logger.debug(f"Redundancy gate: Duplicate content found")
@@ -151,8 +150,7 @@ class VismritiEngine:
         return False
     
     def _check_contradiction(self, memory: Memory, context: Dict) -> bool:
-        """Contradiction Gate - Forget outdated/contradicted info"""
-        # TODO: Implement contradiction detection
+        """Contradiction Gate - see VismritiLifecycleEngine.detect_contradictions() (V-VISM-01)."""
         return False
     
     def get_statistics(self) -> Dict[str, Any]:

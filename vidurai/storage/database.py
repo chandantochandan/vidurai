@@ -879,7 +879,14 @@ class MemoryDatabase:
             with self.get_connection_for_reading() as conn:
                 exists = conn.execute("SELECT 1 FROM memories WHERE id = ?", (memory_id,)).fetchone()
             if not exists:
-                return False
+                # Even if already archived out of SQLite, still purge from portable cold archives
+                try:
+                    from vidurai.core.archival.portable_archive import purge_memory_from_archives
+                    purged = purge_memory_from_archives(Path(self.db_path).parent / "archive", memory_ids={int(memory_id)})
+                    return purged > 0
+                except Exception as arch_err:
+                    logger.warning(f"Archive purge warning for archived memory {memory_id}: {arch_err}")
+                    return False
 
             queries = [
                 ("DELETE FROM memories_fts WHERE memory_id = ?", (memory_id,)),
@@ -887,7 +894,13 @@ class MemoryDatabase:
                 ("DELETE FROM memories WHERE id = ?", (memory_id,)),
             ]
             self._enqueue_transaction(queries).result()
-            logger.debug(f"Deleted memory {memory_id} with FTS5 and audience_gists propagation")
+            # V-VISM-01: propagate hard deletion into local portable cold archives
+            try:
+                from vidurai.core.archival.portable_archive import purge_memory_from_archives
+                purge_memory_from_archives(Path(self.db_path).parent / "archive", memory_ids={int(memory_id)})
+            except Exception as arch_err:
+                logger.warning(f"Archive purge warning for memory {memory_id}: {arch_err}")
+            logger.debug(f"Deleted memory {memory_id} with FTS5, audience_gists, and archive purge propagation")
             return True
         except Exception as e:
             logger.error(f"Error deleting memory {memory_id}: {e}")
@@ -915,7 +928,20 @@ class MemoryDatabase:
                 ("DELETE FROM memories WHERE project_id = ?", (project_id,)),
             ]
             self._enqueue_transaction(queries).result()
-            logger.info(f"Deleted {len(memory_ids)} memories for project {project_id} (propagated to FTS5 & audience_gists)")
+            # V-VISM-01: purge deleted project records from local portable cold archives
+            try:
+                from vidurai.core.archival.portable_archive import purge_memory_from_archives
+                with self.get_connection_for_reading() as conn:
+                    prow = conn.execute("SELECT project_uuid FROM projects WHERE id = ?", (project_id,)).fetchone()
+                puuid = str(prow[0]) if prow and prow[0] else None
+                purge_memory_from_archives(
+                    Path(self.db_path).parent / "archive",
+                    memory_ids={int(mid) for mid in memory_ids},
+                    project_uuid=puuid,
+                )
+            except Exception as arch_err:
+                logger.warning(f"Archive purge warning for project {project_id}: {arch_err}")
+            logger.info(f"Deleted {len(memory_ids)} memories for project {project_id} (propagated to FTS5, audience_gists & archives)")
             return len(memory_ids)
         except Exception as e:
             logger.error(f"Error deleting memories for project {project_id}: {e}")

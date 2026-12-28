@@ -1702,7 +1702,7 @@ def pins(project, show_content):
 @cli.command(name="forgetting-log")
 @click.option('--limit', default=10, help='Number of events to show (default: 10)')
 @click.option('--project', help='Filter by project path')
-@click.option('--event-type', type=click.Choice(['consolidation', 'decay', 'aggregation']),
+@click.option('--event-type', type=click.Choice(['consolidation', 'decay', 'aggregation', 'archive', 'restore', 'purge']),
               help='Filter by event type')
 def forgetting_log(limit, project, event_type):
     """Show forgetting event log for transparency (SF-V2)"""
@@ -1800,83 +1800,83 @@ def forgetting_stats(project, days):
 
 
 @cli.command()
-@click.option('--project', help='Filter by project path')
-@click.option('--force', is_flag=True, help='Skip confirmation prompt')
-def hygiene(project, force):
+@click.option('--path', 'project_path', default='.', help='Project path (default: current directory)')
+@click.option('--project', default=None, help='Alias for --path (backward compatibility)')
+@click.option('--apply', 'apply_changes', is_flag=True, default=False, help='Execute consolidation and reversible archival (default is dry-run)')
+@click.option('--archive-age-days', type=int, default=30, help='Age threshold in days for low-salience archival')
+@click.option('--json', 'as_json', is_flag=True, default=False, help='Output machine-readable JSON')
+@click.option('--force', is_flag=True, default=False, help='Legacy alias for --apply')
+def hygiene(project_path, project, apply_changes, archive_age_days, as_json, force):
     """
-    Memory hygiene - Review and archive low-utility memories.
-
-    The Constitution's Purgatory Protocol:
-    1. Evaluate memories using Utility Score formula
-    2. Mark low-utility memories as PENDING_DECAY
-    3. User reviews and decides: Archive or Grant Mercy
-
-    Utility Score Formula:
-        score = (0.4 * log(access_count + 1)) +
-                (0.4 * 1/(days_old + 1)) +
-                (0.2 * outcome)
-
-    Memories with score < 0.15 are marked for decay.
-    Pinned memories are IMMUNE (never decayed).
+    Vismriti 3.0 memory hygiene — preview (default) or apply policy-driven
+    consolidation and reversible cold archival.
     """
-    # [CTO Mandate] Canonicalize path to prevent split-brain projects
-    if project:
-        project = os.path.abspath(project)
+    target_path = os.path.abspath(project or project_path)
+    do_apply = bool(apply_changes or force)
 
     try:
-        from vidurai.core.constitution.retention import RetentionJudge
+        from vidurai.core.vismriti_lifecycle import VismritiLifecycleEngine, VismritiPolicy
+        from vidurai.storage.database import MemoryDatabase
 
-        judge = RetentionJudge()
+        policy = VismritiPolicy(archive_age_days=archive_age_days)
+        db = MemoryDatabase()
+        try:
+            plan = VismritiLifecycleEngine(db).evaluate_project(
+                target_path,
+                policy=policy,
+                dry_run=not do_apply,
+            )
+        finally:
+            db.close()
 
-        # Step 1: Evaluate all memories
-        click.echo("🧹 Running memory hygiene check...\n")
-        counts = judge.evaluate_all_memories()
-
-        click.echo(f"📊 Evaluation Results:")
-        click.echo(f"   Active:        {counts['active']}")
-        click.echo(f"   Immune (📌):   {counts['immune']}")
-        click.echo(f"   Pending Decay: {counts['pending_decay']}")
-        click.echo()
-
-        # Step 2: Check pending decay count
-        pending = judge.get_pending_decay_count()
-
-        if pending == 0:
-            click.echo("✅ No memories marked for decay. Your memory is healthy!")
+        if as_json:
+            click.echo(json.dumps(plan.to_dict(), indent=2, ensure_ascii=False))
             return
 
-        click.echo(f"🗑️  Found {pending} memories marked for decay (Low Utility).\n")
-
-        # Step 3: User decision
-        if force:
-            action = 'y'
-        else:
-            click.echo("What would you like to do?")
-            click.echo("  [y] Archive these memories (remove from active context)")
-            click.echo("  [n] Grant mercy (bump access count, keep active)")
-            click.echo("  [q] Quit (leave as PENDING_DECAY for later)")
-            action = click.prompt("Your choice", type=click.Choice(['y', 'n', 'q']), default='q')
-
-        # Step 4: Execute action
-        if action == 'y':
-            archived = judge.archive_pending()
-            click.echo(f"\n✅ Archived {archived} memories.")
-            click.echo("   (Status changed to ARCHIVED, removed from active context)")
-
-        elif action == 'n':
-            saved = judge.grant_mercy()
-            click.echo(f"\n✅ Granted mercy to {saved} memories.")
-            click.echo("   (Access count bumped, status returned to ACTIVE)")
-
-        else:
-            click.echo("\n⏸️  No action taken. Memories remain in PENDING_DECAY.")
-            click.echo("   Run 'vidurai hygiene' again later to review.")
-
-    except ImportError:
-        click.echo("❌ Constitution module not available.", err=True)
-        click.echo("   Please ensure vidurai.core.constitution is installed.", err=True)
+        mode_label = "APPLIED" if do_apply else "DRY-RUN PREVIEW"
+        click.echo(f"Vismriti 3.0 Hygiene ({mode_label}) — {target_path}")
+        click.echo(f"  Active memories:       {plan.active_before} -> {plan.active_after}")
+        click.echo(f"  Protected (immune):    {len(plan.protected_ids)}")
+        click.echo(f"  Duplicate clusters:    {len(plan.duplicate_clusters)}")
+        click.echo(f"  Archive candidates:    {len(plan.archive_candidate_ids)}")
+        click.echo(f"  Contradictions found:  {len(plan.contradictions_detected)}")
+        if plan.archive_ids_created:
+            click.echo(f"  Archives created:      {', '.join(plan.archive_ids_created)}")
+        if not do_apply and (plan.duplicate_clusters or plan.archive_candidate_ids):
+            click.echo("  Run 'vidurai hygiene --path <dir> --apply' to execute safely (reversible).")
     except Exception as e:
         click.echo(f"❌ Error: {e}", err=True)
+        sys.exit(1)
+
+
+@cli.command(name="restore")
+@click.argument("archive_id")
+@click.option('--path', 'project_path', default=None, help='Optional project path scope check')
+def restore_archive_cmd(archive_id, project_path):
+    """Restore a reversible Vismriti 3.0 cold archive bundle by archive_id."""
+    from vidurai.core.archival.portable_archive import PortableArchiver
+    from vidurai.storage.database import MemoryDatabase
+
+    db = MemoryDatabase()
+    try:
+        puuid = None
+        if project_path:
+            abs_p = os.path.abspath(project_path)
+            with db.get_connection_for_reading() as conn:
+                row = conn.execute("SELECT project_uuid FROM projects WHERE path = ? LIMIT 1", (abs_p,)).fetchone()
+                if row and row[0]:
+                    puuid = str(row[0])
+        res = PortableArchiver().restore_archive(db, archive_id, project_uuid=puuid)
+    except Exception as e:
+        click.echo(f"❌ Restore failed: {e}", err=True)
+        sys.exit(1)
+    finally:
+        db.close()
+
+    click.echo(
+        f"Restored {res.restored_count} record(s) from {res.archive_id} "
+        f"(skipped {res.skipped_existing_count} already active)."
+    )
 
 
 @cli.command()

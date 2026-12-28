@@ -252,11 +252,11 @@ async def test_02_cross_agent_continuity_via_mcp(tmp_path):
     assert res_mut.is_error is True
     assert "Permission denied" in res_mut.content[0].text
 
-    # Tool count == 30 (27 existing + 3 new)
+    # Tool count == 31 (27 baseline + 3 V-PROJ-01 + 1 V-VISM-01 read-only hygiene report)
     tools_res = await gw_b.list_tools(None, types.ListToolsRequest(method="tools/list").params)
     names = {t.name for t in tools_res.tools}
-    assert {"get_project_brief", "list_project_decisions", "record_project_decision"}.issubset(names)
-    assert len(names) == 30
+    assert {"get_project_brief", "list_project_decisions", "record_project_decision", "get_memory_hygiene_report"}.issubset(names)
+    assert len(names) == 31
     db.close()
 
 
