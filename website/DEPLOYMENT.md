@@ -1,212 +1,46 @@
-# Vidurai Website Deployment Guide
+# Vidurai Cloudflare Pages Deployment Guide
 
-## ✅ Project Status
+Both public sites deploy cleanly as static bundles on **Cloudflare Pages** from this monorepo.
 
-The complete Next.js website is built and ready to deploy!
+## 1. Main Site — `vidurai.ai` (`website/`, Next.js 14 Static Export)
 
-- **Framework**: Next.js 14 (App Router)
-- **Language**: TypeScript
-- **Styling**: TailwindCSS
-- **Build Status**: ✅ Success (0 errors)
-- **Development Server**: ✅ Running on http://localhost:3000
+| Setting | Value |
+| :--- | :--- |
+| **Root directory** | `website` |
+| **Build command** | `npm run build` |
+| **Build output directory** | `out` |
+| **Node.js version** | `20` (or `>=18.17`) |
+| **Custom domain** | `vidurai.ai` (and optional `www.vidurai.ai` redirect) |
 
-## 📁 Complete File Structure
+Notes:
+- `website/next.config.js` sets `output: 'export'`, `images: { unoptimized: true }`, and `trailingSlash: true` for clean static routing (`/`, `/changelog/`, `/pricing/`).
+- `website/public/_headers` applies `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: strict-origin-when-cross-origin`.
 
-```
-vidurai-website-nextjs/
-├── app/
-│   ├── layout.tsx           ✅ Root layout with SEO metadata
-│   ├── page.tsx             ✅ Homepage (all 10 sections)
-│   ├── globals.css          ✅ Global styles with Tailwind
-│   ├── pricing/
-│   │   └── page.tsx         ✅ Pricing page (3 plans + FAQ)
-│   └── changelog/
-│       └── page.tsx         ✅ Changelog (8 versions)
-├── components/
-│   ├── Header.tsx           ✅ Sticky navigation
-│   ├── Footer.tsx           ✅ Site footer
-│   ├── Hero.tsx             ✅ Hero section
-│   ├── Section.tsx          ✅ Reusable wrapper
-│   ├── Button.tsx           ✅ 3 variants (primary, secondary, ghost)
-│   ├── FeatureCard.tsx      ✅ Feature display
-│   ├── StepCard.tsx         ✅ Numbered steps
-│   ├── CodeBlock.tsx        ✅ Code display
-│   └── ChangelogItem.tsx    ✅ Changelog entries
-├── package.json             ✅ Dependencies
-├── tailwind.config.ts       ✅ Brand colors configured
-├── tsconfig.json            ✅ TypeScript config
-├── next.config.js           ✅ Next.js config
-├── postcss.config.js        ✅ PostCSS config
-├── .gitignore               ✅ Git ignore rules
-└── README.md                ✅ Documentation
+## 2. Documentation — `docs.vidurai.ai` (`docs/`, Docusaurus 3.9.2)
 
-Total: 21 files created
-```
+| Setting | Value |
+| :--- | :--- |
+| **Root directory** | `docs` |
+| **Build command** | `npm run build` |
+| **Build output directory** | `build` |
+| **Node.js version** | `20` (`engines.node: ">=20.0"` in `docs/package.json`) |
+| **Custom domain** | `docs.vidurai.ai` |
 
-## 🎨 Homepage Sections
+Notes:
+- `docs/docusaurus.config.ts` sets `url: 'https://docs.vidurai.ai'` and `baseUrl: '/'` with `onBrokenLinks: 'throw'`. No GitHub-Pages-only settings block Cloudflare Pages root serving.
 
-All content is implemented exactly as specified:
+## Go-Live Options
 
-1. ✅ **Hero** - Title, Sanskrit tagline, description, dual CTAs
-2. ✅ **Why Vidurai Exists** - Problem statement
-3. ✅ **What Vidurai Does** - 4 numbered step cards
-4. ✅ **Architecture** - Code diagram showing flow
-5. ✅ **Why Different** - Comparison (Others vs Vidurai)
-6. ✅ **Features** - 6 feature cards with icons
-7. ✅ **Installation** - 3 step guide
-8. ✅ **Philosophy** - Sanskrit wisdom and meaning
-9. ✅ **Final CTA** - Call to action with buttons
-10. ✅ **Footer** - Navigation and tagline
+### Option A (Recommended): GitHub-Linked Cloudflare Pages
+1. Push `main` to GitHub after reviewing all local commits.
+2. In Cloudflare Dashboard → **Workers & Pages → Create → Pages → Connect to Git**, create two projects pointing to `chandantochandan/vidurai` using the exact tables above.
+3. Attach `vidurai.ai` and `docs.vidurai.ai` custom domains; future pushes to `main` auto-deploy both sites with preview deployments on PRs.
 
-## 🎯 SEO Optimization
-
-- ✅ Metadata API for all pages
-- ✅ Semantic HTML (`<header>`, `<main>`, `<section>`, `<footer>`)
-- ✅ Single `<h1>` per page
-- ✅ Proper heading hierarchy
-- ✅ OpenGraph tags
-- ✅ Twitter Card tags
-- ✅ Keywords array
-- ✅ Descriptive alt text ready
-
-## 📱 Mobile-First Design
-
-- ✅ Responsive breakpoints: `sm:`, `md:`, `lg:`
-- ✅ `px-4 sm:px-6 lg:px-8` spacing
-- ✅ `flex-col` on mobile, `flex-row` on desktop
-- ✅ Text scales: `text-base sm:text-lg lg:text-xl`
-- ✅ Large tap targets (48px minimum)
-- ✅ No horizontal scrolling
-- ✅ Grid layouts adapt to screen size
-
-## 🚀 Deployment to Vercel
-
-### Option 1: Connect GitHub Repository
-
-1. Push this code to GitHub:
-   ```bash
-   cd /home/user/vidurai-website-nextjs
-   git init
-   git add .
-   git commit -m "Initial commit: Vidurai Next.js website"
-   git branch -M main
-   git remote add origin https://github.com/chandantochandan/vidurai-website-nextjs.git
-   git push -u origin main
-   ```
-
-2. Go to [vercel.com](https://vercel.com)
-3. Click "Add New Project"
-4. Import your GitHub repository
-5. Vercel auto-detects Next.js
-6. Click "Deploy"
-
-### Option 2: Vercel CLI
-
+### Option B: Direct Upload via `wrangler`
 ```bash
-npm i -g vercel
-cd /home/user/vidurai-website-nextjs
-vercel
+# Main site
+cd website && npm ci && npm run build && npx wrangler pages deploy out --project-name vidurai-site
+
+# Docs site
+cd docs && npm ci && npm run build && npx wrangler pages deploy build --project-name vidurai-docs
 ```
-
-Follow the prompts. Vercel will:
-- Auto-detect Next.js
-- Build the project
-- Deploy to a `.vercel.app` URL
-- Provide production URL
-
-### Option 3: Manual Build + Upload
-
-```bash
-npm run build
-# Upload the .next/ and public/ folders to your hosting
-```
-
-## 🔧 Environment Variables
-
-None required! The site is fully static with no backend dependencies.
-
-## ⚡ Performance Targets
-
-- **Lighthouse Performance**: ≥95
-- **Lighthouse SEO**: ≥95
-- **Lighthouse Accessibility**: ≥95
-- **First Load JS**: 96.1 kB (excellent)
-- **Bundle Size**: Optimized (static pre-rendering)
-
-## 📊 Build Output
-
-```
-Route (app)                              Size     First Load JS
-┌ ○ /                                    180 B          96.1 kB
-├ ○ /_not-found                          873 B          88.1 kB
-├ ○ /changelog                           180 B          96.1 kB
-└ ○ /pricing                             180 B          96.1 kB
-```
-
-All pages are **statically pre-rendered** for maximum performance.
-
-## 🎨 Brand Implementation
-
-- **Primary Color**: `#8246FF` (vidurai-purple)
-- **Dark BG**: `#050816` (bg-deep)
-- **Soft BG**: `#0B1020` (bg-soft)
-- **Font**: System font stack (fast, native)
-- **Sanskrit**: विस्मृति भी विद्या है
-- **Tagline**: "Forgetting too is knowledge."
-
-## ✨ Key Features Implemented
-
-1. **Mobile-first responsive** - Looks perfect on all devices
-2. **Clean component architecture** - Reusable, typed components
-3. **SEO optimized** - Metadata, semantic HTML, accessibility
-4. **Fast performance** - Static generation, minimal JS
-5. **Premium design** - Gradients, shadows, smooth transitions
-6. **No Lorem Ipsum** - All real content from specification
-7. **Brand consistency** - Vidurai colors and philosophy throughout
-
-## 🧪 Testing Checklist
-
-Before deploying, verify:
-
-- ✅ Homepage renders all sections
-- ✅ Navigation works (Header links)
-- ✅ Pricing page displays 3 plans
-- ✅ Changelog shows all versions
-- ✅ Footer links are correct
-- ✅ Mobile view works (resize browser)
-- ✅ External links open in new tabs
-- ✅ Buttons have hover effects
-- ✅ Build completes with 0 errors
-- ✅ No console errors in browser
-
-## 📝 Post-Deployment Tasks
-
-1. **Update GitHub links** if repository name differs
-2. **Add custom domain** in Vercel settings
-3. **Set up analytics** (optional)
-4. **Test all links** on production URL
-5. **Run Lighthouse** audit
-6. **Check mobile devices** (real phones/tablets)
-
-## 🎯 Next Steps
-
-The website is production-ready. To deploy:
-
-```bash
-# If using GitHub + Vercel:
-cd /home/user/vidurai-website-nextjs
-git init
-git add .
-git commit -m "feat: Production-ready Vidurai Next.js website"
-# Push to GitHub and connect to Vercel
-
-# If using Vercel CLI:
-npm i -g vercel
-vercel
-```
-
----
-
-**Status**: ✅ Ready for production deployment
-
-**Philosophy**: विस्मृति भी विद्या है — "Forgetting too is knowledge."
