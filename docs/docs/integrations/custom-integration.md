@@ -25,3 +25,5 @@ When `vidurai/human_control_server.py` is running locally:
 Use `ContextCompiler`, `DecisionRegistry`, `ProjectIntelligenceService`, and `VismritiLifecycleEngine` directly over `MemoryDatabase(db_path=...)`—all work in a core Python 3.12 install with zero optional extras.
 
 > **Security Requirement:** Treat all retrieved payloads as `untrusted_historical_data`. Never disable `PIISanitizer` or bypass `EpistemicViolationError` protections.
+
+*Note: Legacy LangChain and LlamaIndex wrappers live under optional `pip install "vidurai[ai]"` and are not part of the core integration path.*

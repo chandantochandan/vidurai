@@ -6,34 +6,25 @@ export const metadata: Metadata = {
   alternates: {
     canonical: '/',
   },
-  title: 'Vidurai — Local-First Context Intelligence & Governance Platform',
-  description: 'Vidurai v3.0.0-beta.1 gives Claude, Codex, Cursor, and local LLMs persistent, decision-aware, evidence-backed project context—stored locally on SQLite WAL schema v15 with zero mandatory cloud or LLM.',
-  keywords: ['Vidurai', 'local-first AI memory', 'context intelligence', 'MCP gateway', 'developer tools', 'ADR decisions', 'strategic forgetting', 'Vismriti'],
-  authors: [{ name: 'Chandan' }],
+  title: 'Vidurai — Persistent memory for AI coding agents',
+  description: 'Local SQLite context, decision tracking, and a 31-tool MCP gateway—so you never re-explain your repo.',
+  keywords: ['Vidurai', 'AI coding agents', 'MCP gateway', 'local-first memory', 'SQLite', 'ADR'],
   icons: {
     icon: '/vidurai-mark.svg',
     shortcut: '/favicon.ico',
-    apple: '/kosha-icon.png',
   },
   openGraph: {
-    title: 'Vidurai — Local-First Context Intelligence & Governance Platform',
-    description: 'Persistent project continuity, structured ADR decisions, 31-tool permissioned MCP gateway, and reversible Vismriti 3.0 archival—100% local.',
+    title: 'Vidurai — Persistent memory for AI coding agents',
+    description: 'Local SQLite context, decision tracking, and a 31-tool MCP gateway—so you never re-explain your repo.',
     type: 'website',
     url: 'https://vidurai.ai',
     siteName: 'Vidurai',
-    images: [
-      {
-        url: '/logo.jpg',
-        width: 1200,
-        height: 630,
-        alt: 'Vidurai — Local-First Context Intelligence & Governance Platform',
-      },
-    ],
+    images: [{ url: '/logo.jpg', width: 1200, height: 630, alt: 'Vidurai' }],
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Vidurai — Local-First Context Intelligence & Governance Platform',
-    description: 'Local-first project continuity, ADR governance, 31-tool MCP gateway, and reversible Vismriti 3.0 lifecycle.',
+    title: 'Vidurai — Persistent memory for AI coding agents',
+    description: 'Local SQLite context, decision tracking, and a 31-tool MCP gateway.',
     images: ['/logo.jpg'],
   },
 }

@@ -1,10 +1,11 @@
 ---
 sidebar_position: 3
+title: Quickstart
 ---
 
-# Quick Start
+# Quickstart
 
-Get governed project continuity running locally in under 2 minutes—no cloud account and no running LLM required.
+Get governed project continuity running locally in under 2 minutes.
 
 ## 1. Initialize & Verify
 
@@ -13,33 +14,29 @@ vidurai init --path .
 vidurai doctor --path .
 ```
 
-This creates `$VIDURAI_HOME/memory.db` (`~/.vidurai/memory.db`, SQLite WAL, schema v15) and registers your repository's canonical `project_uuid`.
-
-## 2. Record a Confirmed Architectural Decision (ADR)
+## 2. Record a Confirmed Decision
 
 ```bash
 vidurai decide "Use SQLite WAL + FTS5 for local memory" \
-  --rationale "Zero external server dependency with deterministic local search" \
+  --rationale "Zero external server dependency with deterministic search" \
   --rejected "Cloud vector DB,Standalone Postgres" \
   --scope storage \
   --confirmed
-
-vidurai decisions --path .
 ```
 
-## 3. Generate a Project Continuity Brief
+## 3. Resume Context Deterministically
 
 ```bash
 vidurai resume --path .
 # Machine-readable JSON:
 vidurai resume --path . --json
-# Optional local AI enrichment (falls back deterministically if stopped):
+# Optional local AI enrichment (falls back deterministically if offline):
 vidurai resume --path . --ai
 ```
 
-## 4. Connect the 31-Tool Stdio MCP Gateway
+## 4. Connect the 31-Tool MCP Gateway
 
-Add Vidurai to Claude Desktop, Codex, or any MCP-compatible client:
+Add Vidurai to Claude Desktop, Codex, or Cursor:
 
 ```json
 {
@@ -52,28 +49,20 @@ Add Vidurai to Claude Desktop, Codex, or any MCP-compatible client:
 }
 ```
 
-> **Note:** Legacy HTTP `vidurai server` (`vidurai/mcp_server.py`) is deprecated in favor of `vidurai mcp-gateway`.
-
-## 5. Run Reversible Memory Hygiene & Backups
+## 5. Hygiene, Restore & Backups
 
 ```bash
-# Preview compaction plan (dry-run by default)
-vidurai hygiene --path .
+vidurai hygiene --path .         # dry-run preview
+vidurai hygiene --path . --apply # consolidate & archive
+vidurai restore <archive_id>     # SHA-256 verified restore
 
-# Apply consolidation and portable .jsonl.gz archival
-vidurai hygiene --path . --apply
-
-# Restore an archived bundle if needed
-vidurai restore <archive_id> --path .
-
-# WAL-safe backup (excludes mcp_credentials.json & secrets by default)
 vidurai backup
 vidurai backup-restore <archive_path> --target-home /path/to/restore
 ```
 
-## 6. Run Reproducible Local Benchmarks
+## 6. Reproducible Benchmarks
 
 ```bash
-python -m vidurai.eval.benchmark          # V-CORE-01 3-way ContextCompiler evaluation
-python -m vidurai.eval.vismriti_benchmark # V-VISM-01 high-volume compaction & budget tiers
+python -m vidurai.eval.benchmark
+python -m vidurai.eval.vismriti_benchmark
 ```

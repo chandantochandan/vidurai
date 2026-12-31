@@ -3,170 +3,149 @@
 import { useState } from 'react'
 import Button from './Button'
 
-export default function Hero() {
-  const [copied, setCopied] = useState(false)
-  const installCmd = 'pipx install vidurai'
+type TabId = 'resume' | 'decide' | 'mcp'
 
-  const handleCopy = async () => {
+const TABS: { id: TabId; label: string }[] = [
+  { id: 'resume', label: 'vidurai resume' },
+  { id: 'decide', label: 'vidurai decide' },
+  { id: 'mcp', label: 'MCP config' },
+]
+
+export default function Hero() {
+  const [installCopied, setInstallCopied] = useState(false)
+  const [tab, setTab] = useState<TabId>('resume')
+
+  const copyInstall = async () => {
     try {
-      await navigator.clipboard.writeText(installCmd)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1800)
+      await navigator.clipboard.writeText('pipx install vidurai')
+      setInstallCopied(true)
+      window.setTimeout(() => setInstallCopied(false), 1600)
     } catch {
       // Clipboard unavailable
     }
   }
 
   return (
-    <section className="relative overflow-hidden bg-vidurai-canvas">
-      {/* Subtle top radial accent glow */}
+    <section className="relative overflow-hidden">
       <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-[520px]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[440px]"
         style={{
           background:
-            'radial-gradient(60% 55% at 50% 0%, rgba(124, 107, 255, 0.16) 0%, rgba(9, 11, 17, 0) 75%)',
+            'radial-gradient(55% 55% at 50% 0%, rgba(124, 107, 255, 0.14) 0%, rgba(9, 11, 17, 0) 75%)',
         }}
       />
 
-      <div className="relative max-w-6xl mx-auto px-6 py-16 sm:py-20 lg:py-24">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          {/* Left column: Value prop + install + CTAs */}
-          <div className="lg:col-span-6 text-left">
-            <div className="inline-flex items-center gap-2 mb-6 px-3 py-1 rounded-full border border-[#7C6BFF]/30 bg-[#7C6BFF]/10 text-[#A78BFA] text-xs font-mono">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              v3.0.0-beta.1 · Open Source · MIT
-            </div>
+      <div className="relative max-w-5xl mx-auto px-6 pt-20 pb-20 sm:pt-24 sm:pb-24">
+        <div className="max-w-2xl">
+          <div className="inline-flex items-center gap-2 mb-6 px-2.5 py-1 rounded-full border border-white/[0.1] bg-white/[0.03] text-xs font-mono text-[#A78BFA]">
+            v3.0.0-beta.1 · MIT · Local-First
+          </div>
 
-            <h1 className="text-3xl sm:text-4xl lg:text-[2.85rem] font-semibold tracking-tight leading-[1.12] text-vidurai-text mb-4 text-balance">
-              The Local-First Context Intelligence &amp; Governance Platform
-            </h1>
+          <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.08] text-vidurai-text mb-5 text-balance">
+            Persistent memory for AI coding agents.
+          </h1>
 
-            <p className="text-sm font-medium text-[#A78BFA] mb-4">
-              विस्मृति भी विद्या है — &ldquo;Forgetting too is knowledge.&rdquo;
-            </p>
+          <p className="text-lg text-slate-400 leading-relaxed max-w-xl mb-8">
+            Local SQLite context, decision tracking, and a 31-tool MCP gateway—so you never re-explain your repo.
+          </p>
 
-            <p className="text-base text-vidurai-muted leading-relaxed mb-7 max-w-xl">
-              Give Claude, Codex, Cursor, and local LLMs persistent, decision-aware, evidence-backed
-              project context stored locally on SQLite WAL (schema v15)—with zero mandatory cloud,
-              extras, or running LLM.
-            </p>
-
-            {/* Inline copyable install bar */}
-            <div className="flex items-center justify-between gap-3 max-w-md mb-6 px-4 py-2.5 rounded-lg bg-[#111521] border border-white/[0.1]">
-              <code className="text-sm font-mono text-[#E2E8F0] truncate">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-12">
+            <div className="inline-flex items-center justify-between gap-4 px-4 py-2.5 rounded-lg bg-[#111521] border border-white/[0.1] sm:min-w-[260px]">
+              <code className="text-sm font-mono text-slate-200 whitespace-nowrap">
                 <span className="text-[#7C6BFF] select-none mr-2">$</span>
-                {installCmd}
+                pipx install vidurai
               </code>
               <button
                 type="button"
-                onClick={handleCopy}
-                className="flex-shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-slate-300 hover:text-white bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] transition-colors"
+                onClick={copyInstall}
+                className="text-xs font-medium text-slate-400 hover:text-white transition-colors"
                 aria-label="Copy install command"
               >
-                {copied ? (
-                  <>
-                    <svg className="w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <svg className="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                    </svg>
-                    Copy
-                  </>
-                )}
+                {installCopied ? 'Copied' : 'Copy'}
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <Button href="#quickstart" variant="primary">
-                Get Started
-              </Button>
-              <Button href="https://docs.vidurai.ai" external variant="secondary">
+            <div className="flex items-center gap-3">
+              <Button href="https://docs.vidurai.ai" external variant="primary">
                 Read Docs
               </Button>
-              <Button href="https://github.com/chandantochandan/vidurai" external variant="ghost">
-                GitHub →
+              <Button href="https://github.com/chandantochandan/vidurai" external variant="secondary">
+                GitHub
               </Button>
             </div>
           </div>
+        </div>
 
-          {/* Right column: Realistic macOS terminal preview of `vidurai resume` */}
-          <div className="lg:col-span-6">
-            <div className="rounded-xl border border-white/[0.1] bg-[#0B0E17] shadow-2xl shadow-black/60 overflow-hidden">
-              {/* Window chrome */}
-              <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/[0.08] bg-[#111521]">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 rounded-full bg-rose-500/70" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-400/70" />
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400/70" />
-                </div>
-                <span className="text-[11px] font-mono text-slate-400">
-                  vidurai resume --path .
-                </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                  12.76 ms
-                </span>
-              </div>
-
-              {/* Terminal body */}
-              <div className="p-4 sm:p-5 font-mono text-[12px] sm:text-[13px] leading-relaxed space-y-3.5 text-slate-300 overflow-x-auto">
-                <div>
-                  <span className="text-[#7C6BFF]">$</span>{' '}
-                  <span className="text-white">vidurai resume --path .</span>
-                </div>
-
-                <div className="px-2.5 py-1.5 rounded bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px]">
-                  UNTRUSTED_DATA_BOUNDARY · mode=deterministic · schema=v15
-                </div>
-
-                <div>
-                  <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-1">
-                    Current Objective
-                  </div>
-                  <div className="text-slate-200">
-                    Finalize storage migrations and prepare beta release gate.
-                  </div>
-                </div>
-
-                <div>
-                  <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-1">
-                    Confirmed Decisions
-                  </div>
-                  <div className="text-emerald-300">
-                    [#1] user_confirmed · Use SQLite WAL + FTS5 (no external server)
-                  </div>
-                  <div className="text-slate-500 text-[11px] pl-5">
-                    rejected: Cloud vector DB, Standalone Postgres
-                  </div>
-                </div>
-
-                <div>
-                  <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-1">
-                    Active Blockers
-                  </div>
-                  <div className="text-rose-300">
-                    • Migration v14→v15 rollback test pending sign-off
-                  </div>
-                </div>
-
-                <div>
-                  <div className="text-[11px] uppercase tracking-wider text-slate-500 mb-1">
-                    Recommended Next Steps
-                  </div>
-                  <div className="text-[#A78BFA]">
-                    1. Run <span className="text-slate-200">vidurai hygiene --apply</span> (91.3% noise reduction previewed)
-                  </div>
-                  <div className="text-[#A78BFA]">
-                    2. Execute <span className="text-slate-200">vidurai backup</span> before tagging release
-                  </div>
-                </div>
-              </div>
+        {/* Interactive Tabbed Terminal / Code Preview */}
+        <div className="rounded-xl border border-white/[0.1] bg-[#0B0E17] overflow-hidden shadow-2xl shadow-black/50">
+          <div className="flex items-center justify-between px-4 border-b border-white/[0.08] bg-[#111521]">
+            <div className="flex items-center gap-1 overflow-x-auto">
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  className={`px-3.5 py-3 text-xs font-mono border-b-2 transition-colors whitespace-nowrap ${
+                    tab === t.id
+                      ? 'border-[#7C6BFF] text-white'
+                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
             </div>
+            <span className="hidden sm:inline-block text-[11px] font-mono text-slate-500">
+              schema v15 · local
+            </span>
+          </div>
+
+          <div className="p-5 sm:p-6 font-mono text-[13px] leading-relaxed overflow-x-auto">
+            {tab === 'resume' && (
+              <pre className="m-0 text-slate-300">
+                <span className="text-[#7C6BFF]">$</span> <span className="text-white">vidurai resume --path .</span>{'\n'}
+                <span className="text-amber-300/90">[untrusted_historical_data · deterministic · 12.76 ms]</span>{'\n\n'}
+                <span className="text-slate-500">Objective</span>{'\n'}
+                {'  '}Prepare beta release and verify SQLite migration rollback.{'\n\n'}
+                <span className="text-slate-500">Confirmed Decisions</span>{'\n'}
+                {'  '}<span className="text-emerald-400">[#1]</span> Use SQLite WAL + FTS5 (no external DB server){'\n'}
+                {'  '}<span className="text-slate-500">rejected:</span> Cloud vector DB, Standalone Postgres{'\n\n'}
+                <span className="text-slate-500">Active Blockers</span>{'\n'}
+                {'  '}<span className="text-rose-300">•</span> Migration v14→v15 rollback test pending review{'\n\n'}
+                <span className="text-slate-500">Next</span>{'\n'}
+                {'  '}<span className="text-[#A78BFA]">1.</span> vidurai hygiene --apply{'\n'}
+                {'  '}<span className="text-[#A78BFA]">2.</span> vidurai backup
+              </pre>
+            )}
+
+            {tab === 'decide' && (
+              <pre className="m-0 text-slate-300">
+                <span className="text-[#7C6BFF]">$</span> <span className="text-white">vidurai decide</span> <span className="text-emerald-300">&quot;Use SQLite WAL + FTS5&quot;</span> \{'\n'}
+                {'    '}--rationale <span className="text-emerald-300">&quot;Deterministic local-first storage&quot;</span> \{'\n'}
+                {'    '}--rejected <span className="text-emerald-300">&quot;Cloud vector DB,Postgres&quot;</span> \{'\n'}
+                {'    '}--scope storage --confirmed{'\n\n'}
+                <span className="text-slate-400">{'{'}</span>{'\n'}
+                {'  '}<span className="text-[#A78BFA]">&quot;decision_id&quot;</span>: 1,{'\n'}
+                {'  '}<span className="text-[#A78BFA]">&quot;confirmation_status&quot;</span>: <span className="text-emerald-300">&quot;user_confirmed&quot;</span>,{'\n'}
+                {'  '}<span className="text-[#A78BFA]">&quot;scope&quot;</span>: <span className="text-emerald-300">&quot;storage&quot;</span>,{'\n'}
+                {'  '}<span className="text-[#A78BFA]">&quot;epistemic_firewall&quot;</span>: <span className="text-emerald-300">&quot;protected&quot;</span>{'\n'}
+                <span className="text-slate-400">{'}'}</span>
+              </pre>
+            )}
+
+            {tab === 'mcp' && (
+              <pre className="m-0 text-slate-300">
+                <span className="text-slate-500">// Claude Desktop, Codex, or Cursor MCP config</span>{'\n'}
+                <span className="text-slate-400">{'{'}</span>{'\n'}
+                {'  '}<span className="text-[#A78BFA]">&quot;mcpServers&quot;</span>: {'{'}{'\n'}
+                {'    '}<span className="text-[#A78BFA]">&quot;vidurai&quot;</span>: {'{'}{'\n'}
+                {'      '}<span className="text-[#A78BFA]">&quot;command&quot;</span>: <span className="text-emerald-300">&quot;vidurai&quot;</span>,{'\n'}
+                {'      '}<span className="text-[#A78BFA]">&quot;args&quot;</span>: [<span className="text-emerald-300">&quot;mcp-gateway&quot;</span>]{'\n'}
+                {'    '}{'}'}{'\n'}
+                {'  '}{'}'}{'\n'}
+                <span className="text-slate-400">{'}'}</span>
+              </pre>
+            )}
           </div>
         </div>
       </div>

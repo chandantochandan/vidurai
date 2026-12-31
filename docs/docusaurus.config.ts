@@ -3,8 +3,8 @@ import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
 
 const config: Config = {
-  title: 'Vidurai Documentation',
-  tagline: 'Local-First Context Intelligence & Governance Platform (v3.0.0-beta.1)',
+  title: 'Vidurai Docs',
+  tagline: 'Persistent memory for AI coding agents.',
   favicon: 'img/vidurai-mark.svg',
 
   url: 'https://docs.vidurai.ai',
@@ -30,6 +30,7 @@ const config: Config = {
       'classic',
       {
         docs: {
+          routeBasePath: '/',
           sidebarPath: './sidebars.ts',
           editUrl: 'https://github.com/chandantochandan/vidurai/tree/main/docs/',
         },
@@ -56,19 +57,13 @@ const config: Config = {
       },
       items: [
         {
-          type: 'docSidebar',
-          sidebarId: 'tutorialSidebar',
-          position: 'left',
-          label: 'Docs',
-        },
-        {
-          to: '/docs/quickstart',
+          to: '/quickstart',
           label: 'Quickstart',
           position: 'left',
         },
         {
-          href: 'https://pypi.org/project/vidurai/',
-          label: 'PyPI',
+          to: '/api-reference',
+          label: 'CLI & MCP',
           position: 'left',
         },
         {
@@ -87,54 +82,31 @@ const config: Config = {
       style: 'dark',
       links: [
         {
-          title: 'Documentation',
+          title: 'Docs',
           items: [
-            {
-              label: 'Introduction',
-              to: '/docs/intro',
-            },
-            {
-              label: 'Installation',
-              to: '/docs/installation',
-            },
-            {
-              label: 'Quickstart',
-              to: '/docs/quickstart',
-            },
+            {label: 'Overview', to: '/'},
+            {label: 'Installation', to: '/installation'},
+            {label: 'Quickstart', to: '/quickstart'},
+          ],
+        },
+        {
+          title: 'Reference',
+          items: [
+            {label: 'Architecture', to: '/architecture/overview'},
+            {label: 'CLI & MCP', to: '/api-reference'},
+            {label: 'Configuration', to: '/configuration'},
           ],
         },
         {
           title: 'Project',
           items: [
-            {
-              label: 'GitHub',
-              href: 'https://github.com/chandantochandan/vidurai',
-            },
-            {
-              label: 'PyPI',
-              href: 'https://pypi.org/project/vidurai/',
-            },
-            {
-              label: 'Main Website',
-              href: 'https://vidurai.ai',
-            },
-          ],
-        },
-        {
-          title: 'Architecture',
-          items: [
-            {
-              label: 'Vismriti 3.0 Engine',
-              to: '/docs/architecture/vismriti-engine',
-            },
-            {
-              label: 'API & CLI Reference',
-              to: '/docs/api-reference',
-            },
+            {label: 'vidurai.ai', href: 'https://vidurai.ai'},
+            {label: 'GitHub', href: 'https://github.com/chandantochandan/vidurai'},
+            {label: 'PyPI', href: 'https://pypi.org/project/vidurai/'},
           ],
         },
       ],
-      copyright: `Copyright © ${new Date().getFullYear()} Vidurai · विस्मृति भी विद्या है · MIT License`,
+      copyright: `Vidurai · MIT License`,
     },
     prism: {
       theme: prismThemes.github,
