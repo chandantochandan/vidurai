@@ -3,31 +3,36 @@
 @tailwind utilities;
 
 :root {
-  --v-canvas: #090B11;
-  --v-surface: #111521;
-  --v-surface-hover: #151B2B;
-  --v-border: rgba(255, 255, 255, 0.08);
-  --v-border-strong: rgba(124, 107, 255, 0.45);
-  --v-text: #ECEFF4;
-  --v-muted: #94A3B8;
-  --v-accent: #7C6BFF;
-  --v-accent-light: #A78BFA;
+  --color-bg: #0B0D19;
+  --color-section: #101525;
+  --color-surface: #151A2B;
+  --color-card: #1D2336;
+  --color-primary: #7C3AED;
+  --color-primary-hover: #6D28D9;
+  --color-accent: #A78BFA;
+  --color-text: #F1F5F9;
+  --color-text-secondary: #B8C0D4;
+  --color-text-muted: #8892A8;
+  --color-border: #30364B;
+  --color-success: #34D399;
+  --color-warning: #FBBF24;
+  --color-error: #F87171;
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
-    background-color: var(--v-canvas);
-    color: var(--v-text);
+    background-color: var(--color-bg);
+    color: var(--color-text);
   }
 
   body {
-    background-color: var(--v-canvas);
-    color: var(--v-text);
-    @apply antialiased overflow-x-hidden;
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    @apply font-sans antialiased overflow-x-hidden;
   }
 
-  code {
+  code, pre {
     @apply font-mono;
   }
 }
@@ -36,17 +41,24 @@
   .text-balance {
     text-wrap: balance;
   }
-  .v-card {
-    background-color: var(--v-surface);
-    border: 1px solid var(--v-border);
+
+  .v-card-lift {
+    transition: transform 200ms ease, border-color 200ms ease, background-color 200ms ease;
   }
-  .v-card-hover {
-    background-color: var(--v-surface);
-    border: 1px solid var(--v-border);
-    transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
+
+  .v-card-lift:hover {
+    transform: translateY(-2px);
+    border-color: rgba(167, 139, 250, 0.45);
   }
-  .v-card-hover:hover {
-    background-color: var(--v-surface-hover);
-    border-color: var(--v-border-strong);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

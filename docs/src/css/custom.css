@@ -1,58 +1,95 @@
 /**
- * Vidurai Docs — Unified Indigo / Dark Brand Theme (matching vidurai.ai)
+ * Vidurai Docs — Unified Design System (matching vidurai.ai)
  */
 
 :root {
-  --ifm-color-primary: #5B46E8;
-  --ifm-color-primary-dark: #4630E4;
-  --ifm-color-primary-darker: #3D27DE;
-  --ifm-color-primary-darkest: #301DB8;
-  --ifm-color-primary-light: #715EEC;
-  --ifm-color-primary-lighter: #7D6BEE;
-  --ifm-color-primary-lightest: #A093F4;
-  --ifm-code-font-size: 92%;
-  --docusaurus-highlighted-code-line-bg: rgba(91, 70, 232, 0.12);
+  --color-bg: #0B0D19;
+  --color-section: #101525;
+  --color-surface: #151A2B;
+  --color-card: #1D2336;
+  --color-primary: #7C3AED;
+  --color-primary-hover: #6D28D9;
+  --color-accent: #A78BFA;
+  --color-text: #F1F5F9;
+  --color-text-secondary: #B8C0D4;
+  --color-text-muted: #8892A8;
+  --color-border: #30364B;
+  --color-success: #34D399;
+  --color-warning: #FBBF24;
+  --color-error: #F87171;
+
+  --ifm-font-family-base: 'Geist', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --ifm-font-family-monospace: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ifm-color-primary: #7C3AED;
+  --ifm-color-primary-dark: #6D28D9;
+  --ifm-color-primary-darker: #5B21B6;
+  --ifm-color-primary-darkest: #4C1D95;
+  --ifm-color-primary-light: #8B5CF6;
+  --ifm-color-primary-lighter: #A78BFA;
+  --ifm-color-primary-lightest: #C4B5FD;
+  --ifm-code-font-size: 90%;
+  --doc-sidebar-width: 270px !important;
+  --docusaurus-highlighted-code-line-bg: rgba(124, 58, 237, 0.12);
 }
 
 [data-theme='dark'] {
-  --ifm-color-primary: #8B7BFF;
-  --ifm-color-primary-dark: #7461FF;
-  --ifm-color-primary-darker: #6854FF;
-  --ifm-color-primary-darkest: #462EFF;
-  --ifm-color-primary-light: #A295FF;
-  --ifm-color-primary-lighter: #AEA3FF;
-  --ifm-color-primary-lightest: #D1CBFF;
+  --ifm-color-primary: #A78BFA;
+  --ifm-color-primary-dark: #9171F8;
+  --ifm-color-primary-darker: #845FF7;
+  --ifm-color-primary-darkest: #6D28D9;
+  --ifm-color-primary-light: #BBA6FB;
+  --ifm-color-primary-lighter: #C6B4FC;
+  --ifm-color-primary-lightest: #E4DCFE;
 
-  --ifm-background-color: #090B11;
-  --ifm-background-surface-color: #111521;
-  --ifm-navbar-background-color: #090B11;
-  --ifm-footer-background-color: #0B0E17;
-  --ifm-card-background-color: #111521;
-  --ifm-toc-border-color: rgba(255, 255, 255, 0.08);
-  --ifm-color-emphasis-200: rgba(255, 255, 255, 0.08);
-  --ifm-color-emphasis-300: rgba(255, 255, 255, 0.12);
-  --ifm-font-color-base: #ECEFF4;
-  --ifm-font-color-secondary: #94A3B8;
-  --ifm-heading-color: #ECEFF4;
-  --docusaurus-highlighted-code-line-bg: rgba(124, 107, 255, 0.18);
+  --ifm-background-color: #0B0D19;
+  --ifm-background-surface-color: #101525;
+  --ifm-navbar-background-color: #101525;
+  --ifm-footer-background-color: #101525;
+  --ifm-card-background-color: #151A2B;
+  --ifm-pre-background: #151A2B;
+  --ifm-code-background: #1D2336;
+  --ifm-toc-border-color: #30364B;
+  --ifm-color-emphasis-200: #30364B;
+  --ifm-color-emphasis-300: #3D4560;
+  --ifm-font-color-base: #F1F5F9;
+  --ifm-font-color-secondary: #B8C0D4;
+  --ifm-heading-color: #F1F5F9;
+  --docusaurus-highlighted-code-line-bg: rgba(124, 58, 237, 0.22);
 }
 
-/* Navbar crisp hairline border & clean transparent logo */
+/* Sticky navbar + crisp border */
 .navbar {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--ifm-toc-border-color);
   box-shadow: none;
+  backdrop-filter: blur(10px);
 }
 
 .navbar__logo img {
   border-radius: 6px;
 }
 
-[data-theme='dark'] .footer--dark {
-  --ifm-footer-background-color: #0B0E17;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+/* Sidebar surface */
+[data-theme='dark'] .theme-doc-sidebar-container {
+  background-color: #101525;
+  border-right: 1px solid #30364B !important;
 }
 
-/* Eliminate awkward mid-word wrapping in installation / CLI tables */
+/* 800px comfortable reading column */
+.theme-doc-markdown {
+  max-width: 800px;
+}
+
+.theme-doc-markdown p,
+.theme-doc-markdown li {
+  line-height: 1.68;
+}
+
+[data-theme='dark'] .footer--dark {
+  --ifm-footer-background-color: #101525;
+  border-top: 1px solid #30364B;
+}
+
+/* Clean table scrolling & prevent awkward mid-word wrapping */
 .markdown table {
   display: block;
   width: 100%;
@@ -61,16 +98,50 @@
 }
 
 .markdown table th:first-child,
-.markdown table td:first-child {
-  white-space: nowrap;
-}
-
-.markdown table td:first-child code,
+.markdown table td:first-child,
 .markdown table td code {
   white-space: nowrap;
 }
 
-/* Keep sticky-footer behavior on short pages */
+/* Reusable status badges */
+.v-badge-beta,
+.v-badge-available {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.72rem;
+  font-family: var(--ifm-font-family-monospace);
+  font-weight: 500;
+  vertical-align: middle;
+}
+
+.v-badge-beta {
+  color: #A78BFA;
+  background: rgba(124, 58, 237, 0.14);
+  border: 1px solid rgba(167, 139, 250, 0.35);
+}
+
+.v-badge-available {
+  color: #34D399;
+  background: rgba(52, 211, 153, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+}
+
+/* Crisp Note / Warning callouts */
+[data-theme='dark'] .alert--info {
+  background-color: #151A2B;
+  border-color: #7C3AED;
+  color: #B8C0D4;
+}
+
+[data-theme='dark'] .alert--warning {
+  background-color: rgba(251, 191, 36, 0.08);
+  border-color: #FBBF24;
+  color: #F1F5F9;
+}
+
+/* Sticky footer */
 #__docusaurus {
   min-height: 100vh;
   display: flex;
@@ -81,4 +152,11 @@
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

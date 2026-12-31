@@ -1,13 +1,18 @@
 ---
-sidebar_position: 4
+sidebar_position: 3
+title: Context & Governance
 ---
 
-# Viveka & Epistemic Governance Layer
+# Context & Governance
 
-Vidurai's governance layer enforces strict authority and epistemic boundaries across storage, compilation, and agent surfaces:
+Vidurai separates **evidence**, **interpretation**, **counsel**, and **human decision** across storage, compilation, and agent surfaces:
 
-- **Separation of Concerns:** Evidence, Interpretation, Counsel, and Human Decision are kept strictly distinct.
-- **Epistemic Promotion Firewall:** Enforced inside the storage layer (`EpistemicViolationError`). An `ai_inferred` or unconfirmed memory **cannot** supersede or overwrite an `observed` or `user_confirmed` record without explicit human confirmation.
-- **Advisory Drag Findings:** `DRAG-01–03` findings are always labeled `advisory_only=True`.
-- **Untrusted-Data Framing:** Every context capsule and `ProjectBrief` carries `trust_boundary="untrusted_historical_data"` with escaped framing delimiters so stored evidence cannot override system instructions.
-- **Strict Local-Only AI Routing:** Optional local inference validates loopback bindings before every request and fails cleanly with deterministic fallback rather than falling back to cloud services.
+- **Epistemic Promotion Firewall:** Enforced inside the SQLite storage layer (`EpistemicViolationError`). An `ai_inferred` or unconfirmed memory cannot overwrite or supersede an `observed` or `user_confirmed` record without explicit human confirmation.
+- **Advisory Drag Findings:** `DRAG-01–03` findings are strictly `advisory_only=True`.
+- **Untrusted-Data Framing:** Every compiled context capsule and `ProjectBrief` carries `trust_boundary="untrusted_historical_data"` with escaped boundary delimiters so stored evidence cannot override system instructions.
+- **Unified Secret Redaction:** `PIISanitizer` runs on ingress, egress, outbound local LLM prompts, and cold archives (including chunked scanning for payloads `>100 KB`).
+- **Strict Local-Only Routing:** When `allow_cloud_fallback=False`, non-loopback and spoofed loopback URLs are rejected loudly before any HTTP call.
+
+:::info Privacy Boundary
+Local-first storage does not mean every connected AI client processes data locally. External provider handling depends on your configured client and integrations.
+:::

@@ -4,7 +4,7 @@ import type * as Preset from '@docusaurus/preset-classic';
 
 const config: Config = {
   title: 'Vidurai Docs',
-  tagline: 'Persistent memory for AI coding agents.',
+  tagline: 'Local-first project continuity and governance for AI coding agents.',
   favicon: 'img/vidurai-mark.svg',
 
   url: 'https://docs.vidurai.ai',
@@ -19,6 +19,10 @@ const config: Config = {
       onBrokenMarkdownLinks: 'warn',
     },
   },
+
+  stylesheets: [
+    'https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap',
+  ],
 
   i18n: {
     defaultLocale: 'en',
@@ -51,6 +55,7 @@ const config: Config = {
     },
     navbar: {
       title: 'Vidurai',
+      hideOnScroll: false,
       logo: {
         alt: 'Vidurai',
         src: 'img/vidurai-mark.svg',
@@ -65,6 +70,11 @@ const config: Config = {
           to: '/api-reference',
           label: 'CLI & MCP',
           position: 'left',
+        },
+        {
+          href: 'https://discord.gg/DHdgS8eA',
+          label: 'Discord',
+          position: 'right',
         },
         {
           href: 'https://vidurai.ai',
@@ -82,31 +92,31 @@ const config: Config = {
       style: 'dark',
       links: [
         {
-          title: 'Docs',
+          title: 'Product',
           items: [
             {label: 'Overview', to: '/'},
-            {label: 'Installation', to: '/installation'},
             {label: 'Quickstart', to: '/quickstart'},
-          ],
-        },
-        {
-          title: 'Reference',
-          items: [
             {label: 'Architecture', to: '/architecture/overview'},
-            {label: 'CLI & MCP', to: '/api-reference'},
-            {label: 'Configuration', to: '/configuration'},
           ],
         },
         {
-          title: 'Project',
+          title: 'Developers',
           items: [
-            {label: 'vidurai.ai', href: 'https://vidurai.ai'},
+            {label: 'CLI & MCP Reference', to: '/api-reference'},
+            {label: 'Configuration', to: '/configuration'},
             {label: 'GitHub', href: 'https://github.com/chandantochandan/vidurai'},
-            {label: 'PyPI', href: 'https://pypi.org/project/vidurai/'},
+          ],
+        },
+        {
+          title: 'Community',
+          items: [
+            {label: 'Discord', href: 'https://discord.gg/DHdgS8eA'},
+            {label: 'Contribute', href: 'https://github.com/chandantochandan/vidurai/issues'},
+            {label: 'vidurai.ai', href: 'https://vidurai.ai'},
           ],
         },
       ],
-      copyright: `Vidurai · MIT License`,
+      copyright: 'Vidurai · विस्मृति भी विद्या है — Forgetting too is knowledge. · MIT License',
     },
     prism: {
       theme: prismThemes.github,
