@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   keywords: ['Vidurai', 'local-first AI memory', 'context intelligence', 'MCP gateway', 'developer tools', 'ADR decisions', 'strategic forgetting', 'Vismriti'],
   authors: [{ name: 'Chandan' }],
   icons: {
-    icon: '/favicon.ico',
+    icon: '/vidurai-mark.svg',
     shortcut: '/favicon.ico',
     apple: '/kosha-icon.png',
   },
@@ -41,8 +41,8 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en">
-      <body className="bg-black text-slate-100 min-h-screen">
+    <html lang="en" className="dark">
+      <body className="min-h-screen flex flex-col bg-vidurai-canvas text-vidurai-text">
         {children}
       </body>
     </html>

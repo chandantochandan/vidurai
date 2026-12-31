@@ -8,16 +8,16 @@ interface StepCardProps {
 
 export default function StepCard({ number, title, children }: StepCardProps) {
   return (
-    <div className="bg-bg-soft border border-slate-800 rounded-xl p-6 sm:p-8 hover:border-vidurai-purple/50 transition-all duration-300">
-      <div className="flex items-start gap-4 mb-4">
-        <div className="flex-shrink-0 w-10 h-10 sm:w-12 sm:h-12 bg-vidurai-purple rounded-full flex items-center justify-center text-white font-bold text-lg sm:text-xl">
+    <div className="v-card-hover rounded-xl p-6 flex flex-col h-full">
+      <div className="flex items-center gap-3 mb-4">
+        <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#7C6BFF]/15 border border-[#7C6BFF]/35 text-[#A78BFA] text-xs font-mono font-semibold flex-shrink-0">
           {number}
-        </div>
-        <h3 className="text-lg sm:text-xl font-semibold text-white pt-2">
+        </span>
+        <h3 className="text-base sm:text-lg font-semibold text-vidurai-text leading-snug">
           {title}
         </h3>
       </div>
-      <div className="text-slate-400 leading-relaxed pl-0 sm:pl-16">
+      <div className="text-sm text-vidurai-muted leading-relaxed">
         {children}
       </div>
     </div>

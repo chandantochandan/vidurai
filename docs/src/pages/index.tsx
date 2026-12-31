@@ -11,17 +11,28 @@ import styles from './index.module.css';
 function HomepageHeader() {
   const {siteConfig} = useDocusaurusContext();
   return (
-    <header className={clsx('hero hero--primary', styles.heroBanner)}>
+    <header className={styles.heroBanner}>
       <div className="container">
-        <Heading as="h1" className="hero__title">
+        <div className={styles.badge}>
+          v3.0.0-beta.1 · Local-First · SQLite WAL (Schema v15)
+        </div>
+        <Heading as="h1" className={styles.title}>
           {siteConfig.title}
         </Heading>
-        <p className="hero__subtitle">{siteConfig.tagline}</p>
+        <p className={styles.subtitle}>
+          विस्मृति भी विद्या है — Local-first context intelligence, structured ADR decisions,
+          a 31-tool permissioned MCP gateway, and reversible Vismriti 3.0 archival.
+        </p>
         <div className={styles.buttons}>
           <Link
-            className="button button--secondary button--lg"
+            className={clsx('button button--lg', styles.primaryBtn)}
             to="/docs/intro">
-            Get Started with Vidurai →
+            Get Started
+          </Link>
+          <Link
+            className={clsx('button button--lg', styles.secondaryBtn)}
+            to="/docs/quickstart">
+            Quickstart →
           </Link>
         </div>
       </div>
@@ -36,7 +47,7 @@ export default function Home(): ReactNode {
       title={`${siteConfig.title}`}
       description="Vidurai v3.0.0-beta.1: local-first context intelligence, structured ADR decisions, 31-tool permissioned MCP gateway, and reversible Vismriti 3.0 archival.">
       <HomepageHeader />
-      <main>
+      <main style={{flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center'}}>
         <HomepageFeatures />
       </main>
     </Layout>

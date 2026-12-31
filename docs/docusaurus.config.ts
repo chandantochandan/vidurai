@@ -5,7 +5,7 @@ import type * as Preset from '@docusaurus/preset-classic';
 const config: Config = {
   title: 'Vidurai Documentation',
   tagline: 'Local-First Context Intelligence & Governance Platform (v3.0.0-beta.1)',
-  favicon: 'favicon.ico',
+  favicon: 'img/vidurai-mark.svg',
 
   url: 'https://docs.vidurai.ai',
   baseUrl: '/',
@@ -14,7 +14,11 @@ const config: Config = {
   projectName: 'vidurai-docs',
 
   onBrokenLinks: 'throw',
-  onBrokenMarkdownLinks: 'warn',
+  markdown: {
+    hooks: {
+      onBrokenMarkdownLinks: 'warn',
+    },
+  },
 
   i18n: {
     defaultLocale: 'en',
@@ -39,11 +43,16 @@ const config: Config = {
 
   themeConfig: {
     image: 'img/logo.jpg',
+    colorMode: {
+      defaultMode: 'dark',
+      disableSwitch: false,
+      respectPrefersColorScheme: false,
+    },
     navbar: {
       title: 'Vidurai',
       logo: {
-        alt: 'Vidurai Logo',
-        src: 'img/logo.jpg',
+        alt: 'Vidurai',
+        src: 'img/vidurai-mark.svg',
       },
       items: [
         {
@@ -53,28 +62,23 @@ const config: Config = {
           label: 'Docs',
         },
         {
+          to: '/docs/quickstart',
+          label: 'Quickstart',
+          position: 'left',
+        },
+        {
           href: 'https://pypi.org/project/vidurai/',
           label: 'PyPI',
           position: 'left',
         },
         {
-          href: 'https://marketplace.visualstudio.com/items?itemName=vidurai.vidurai',
-          label: 'VS Code Extension',
-          position: 'left',
-        },
-        {
           href: 'https://vidurai.ai',
-          label: 'Main Site',
+          label: 'vidurai.ai',
           position: 'right',
         },
         {
           href: 'https://github.com/chandantochandan/vidurai',
           label: 'GitHub',
-          position: 'right',
-        },
-        {
-          href: 'https://discord.gg/DHdgS8eA',
-          label: 'Discord',
           position: 'right',
         },
       ],
@@ -83,46 +87,54 @@ const config: Config = {
       style: 'dark',
       links: [
         {
-          title: 'Docs',
+          title: 'Documentation',
           items: [
             {
               label: 'Introduction',
               to: '/docs/intro',
             },
             {
-              label: 'Quick Start',
+              label: 'Installation',
+              to: '/docs/installation',
+            },
+            {
+              label: 'Quickstart',
               to: '/docs/quickstart',
             },
           ],
         },
         {
-          title: 'Community',
+          title: 'Project',
           items: [
             {
-              label: 'Discord',
-              href: 'https://discord.gg/DHdgS8eA',
-            },
-            {
-              label: 'GitHub SDK',
+              label: 'GitHub',
               href: 'https://github.com/chandantochandan/vidurai',
             },
             {
-              label: 'GitHub Extension',
-              href: 'https://github.com/chandantochandan/vidurai-vscode-extension',
+              label: 'PyPI',
+              href: 'https://pypi.org/project/vidurai/',
             },
-          ],
-        },
-        {
-          title: 'More',
-          items: [
             {
               label: 'Main Website',
               href: 'https://vidurai.ai',
             },
           ],
         },
+        {
+          title: 'Architecture',
+          items: [
+            {
+              label: 'Vismriti 3.0 Engine',
+              to: '/docs/architecture/vismriti-engine',
+            },
+            {
+              label: 'API & CLI Reference',
+              to: '/docs/api-reference',
+            },
+          ],
+        },
       ],
-      copyright: `Copyright © ${new Date().getFullYear()} Vidurai. Built with Docusaurus.`,
+      copyright: `Copyright © ${new Date().getFullYear()} Vidurai · विस्मृति भी विद्या है · MIT License`,
     },
     prism: {
       theme: prismThemes.github,

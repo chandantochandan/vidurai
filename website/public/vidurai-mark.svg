@@ -1,0 +1,17 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Vidurai">
+  <defs>
+    <linearGradient id="vm_grad1" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A78BFA"/>
+      <stop offset="100%" stop-color="#7C6BFF"/>
+    </linearGradient>
+    <linearGradient id="vm_grad2" x1="56" y1="12" x2="8" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7C6BFF"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#111521" stroke="url(#vm_grad1)" stroke-opacity="0.45" stroke-width="2"/>
+  <circle cx="32" cy="24" r="11" stroke="url(#vm_grad1)" stroke-width="2.2" fill="#7C6BFF" fill-opacity="0.16"/>
+  <circle cx="24" cy="37" r="11" stroke="url(#vm_grad2)" stroke-width="2.2" fill="#4F46E5" fill-opacity="0.16"/>
+  <circle cx="40" cy="37" r="11" stroke="#A78BFA" stroke-width="2.2" fill="#A78BFA" fill-opacity="0.12"/>
+  <circle cx="32" cy="33" r="3.2" fill="#ECEFF4"/>
+</svg>

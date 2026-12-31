@@ -2,18 +2,51 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --v-canvas: #090B11;
+  --v-surface: #111521;
+  --v-surface-hover: #151B2B;
+  --v-border: rgba(255, 255, 255, 0.08);
+  --v-border-strong: rgba(124, 107, 255, 0.45);
+  --v-text: #ECEFF4;
+  --v-muted: #94A3B8;
+  --v-accent: #7C6BFF;
+  --v-accent-light: #A78BFA;
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
+    background-color: var(--v-canvas);
+    color: var(--v-text);
   }
 
   body {
-    @apply antialiased;
+    background-color: var(--v-canvas);
+    color: var(--v-text);
+    @apply antialiased overflow-x-hidden;
+  }
+
+  code {
+    @apply font-mono;
   }
 }
 
 @layer utilities {
   .text-balance {
     text-wrap: balance;
+  }
+  .v-card {
+    background-color: var(--v-surface);
+    border: 1px solid var(--v-border);
+  }
+  .v-card-hover {
+    background-color: var(--v-surface);
+    border: 1px solid var(--v-border);
+    transition: border-color 180ms ease, background-color 180ms ease, transform 180ms ease;
+  }
+  .v-card-hover:hover {
+    background-color: var(--v-surface-hover);
+    border-color: var(--v-border-strong);
   }
 }

@@ -1,30 +1,84 @@
 /**
- * Any CSS included here will be global. The classic template
- * bundles Infima by default. Infima is a CSS framework designed to
- * work well for content-centric websites.
+ * Vidurai Docs — Unified Indigo / Dark Brand Theme (matching vidurai.ai)
  */
 
-/* You can override the default Infima variables here. */
 :root {
-  --ifm-color-primary: #2e8555;
-  --ifm-color-primary-dark: #29784c;
-  --ifm-color-primary-darker: #277148;
-  --ifm-color-primary-darkest: #205d3b;
-  --ifm-color-primary-light: #33925d;
-  --ifm-color-primary-lighter: #359962;
-  --ifm-color-primary-lightest: #3cad6e;
-  --ifm-code-font-size: 95%;
-  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.1);
+  --ifm-color-primary: #5B46E8;
+  --ifm-color-primary-dark: #4630E4;
+  --ifm-color-primary-darker: #3D27DE;
+  --ifm-color-primary-darkest: #301DB8;
+  --ifm-color-primary-light: #715EEC;
+  --ifm-color-primary-lighter: #7D6BEE;
+  --ifm-color-primary-lightest: #A093F4;
+  --ifm-code-font-size: 92%;
+  --docusaurus-highlighted-code-line-bg: rgba(91, 70, 232, 0.12);
 }
 
-/* For readability concerns, you should choose a lighter palette in dark mode. */
 [data-theme='dark'] {
-  --ifm-color-primary: #25c2a0;
-  --ifm-color-primary-dark: #21af90;
-  --ifm-color-primary-darker: #1fa588;
-  --ifm-color-primary-darkest: #1a8870;
-  --ifm-color-primary-light: #29d5b0;
-  --ifm-color-primary-lighter: #32d8b4;
-  --ifm-color-primary-lightest: #4fddbf;
-  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
+  --ifm-color-primary: #8B7BFF;
+  --ifm-color-primary-dark: #7461FF;
+  --ifm-color-primary-darker: #6854FF;
+  --ifm-color-primary-darkest: #462EFF;
+  --ifm-color-primary-light: #A295FF;
+  --ifm-color-primary-lighter: #AEA3FF;
+  --ifm-color-primary-lightest: #D1CBFF;
+
+  --ifm-background-color: #090B11;
+  --ifm-background-surface-color: #111521;
+  --ifm-navbar-background-color: #090B11;
+  --ifm-footer-background-color: #0B0E17;
+  --ifm-card-background-color: #111521;
+  --ifm-toc-border-color: rgba(255, 255, 255, 0.08);
+  --ifm-color-emphasis-200: rgba(255, 255, 255, 0.08);
+  --ifm-color-emphasis-300: rgba(255, 255, 255, 0.12);
+  --ifm-font-color-base: #ECEFF4;
+  --ifm-font-color-secondary: #94A3B8;
+  --ifm-heading-color: #ECEFF4;
+  --docusaurus-highlighted-code-line-bg: rgba(124, 107, 255, 0.18);
+}
+
+/* Navbar crisp hairline border & clean transparent logo */
+.navbar {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+.navbar__logo img {
+  border-radius: 6px;
+}
+
+[data-theme='dark'] .footer--dark {
+  --ifm-footer-background-color: #0B0E17;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Eliminate awkward mid-word wrapping in installation / CLI tables */
+.markdown table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.markdown table th:first-child,
+.markdown table td:first-child {
+  white-space: nowrap;
+}
+
+.markdown table td:first-child code,
+.markdown table td code {
+  white-space: nowrap;
+}
+
+/* Keep sticky-footer behavior on short pages */
+#__docusaurus {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.main-wrapper {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
 }

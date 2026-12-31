@@ -3,23 +3,23 @@ import { ReactNode } from 'react'
 interface FeatureCardProps {
   title: string
   children: ReactNode
-  icon?: string
+  icon?: ReactNode
 }
 
 export default function FeatureCard({ title, children, icon }: FeatureCardProps) {
   return (
-    <div className="bg-bg-soft border border-slate-800 rounded-xl p-6 sm:p-8 hover:border-vidurai-purple/50 transition-all duration-300 hover:shadow-lg hover:shadow-vidurai-purple/10 hover:-translate-y-1">
+    <div className="v-card-hover rounded-xl p-6 flex flex-col h-full">
       {icon && (
-        <div className="text-3xl sm:text-4xl mb-4">
+        <div className="w-9 h-9 rounded-lg bg-[#7C6BFF]/10 border border-[#7C6BFF]/25 flex items-center justify-center text-[#A78BFA] mb-4 flex-shrink-0">
           {icon}
         </div>
       )}
-      <h3 className="text-xl sm:text-2xl font-semibold mb-3 sm:mb-4 text-white">
+      <h3 className="text-base font-semibold text-vidurai-text leading-snug mb-2">
         {title}
       </h3>
-      <div className="text-slate-400 leading-relaxed">
+      <p className="text-sm text-vidurai-muted leading-relaxed">
         {children}
-      </div>
+      </p>
     </div>
   )
 }

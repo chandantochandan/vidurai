@@ -1,206 +1,166 @@
 import type { Metadata } from 'next'
 import Header from '@/components/Header'
 import Footer from '@/components/Footer'
-import Section from '@/components/Section'
 import Button from '@/components/Button'
 
 export const metadata: Metadata = {
   title: 'Pricing — Vidurai',
-  description: 'Vidurai pricing plans. Start free with full features for individual developers.',
+  description: 'Vidurai pricing plans. Free and open source for individual developers.',
 }
+
+const check = (
+  <svg className="w-4 h-4 text-[#A78BFA] mt-0.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="20 6 9 17 4 12" />
+  </svg>
+)
+
+const mutedCheck = (
+  <svg className="w-4 h-4 text-slate-600 mt-0.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="20 6 9 17 4 12" />
+  </svg>
+)
 
 export default function Pricing() {
   return (
     <>
       <Header />
 
-      <main>
-        <Section className="bg-gradient-to-b from-bg-deep to-black pt-24">
-          <div className="text-center max-w-4xl mx-auto mb-16">
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold mb-6">
+      <main className="flex-1 bg-vidurai-canvas">
+        <div className="max-w-6xl mx-auto px-6 py-16 sm:py-20">
+          <div className="text-center max-w-2xl mx-auto mb-14">
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-semibold tracking-tight text-vidurai-text mb-4">
               Pricing
             </h1>
-            <p className="text-lg sm:text-xl text-slate-400">
-              Vidurai is built for developers first.<br />
-              We start simple and honest.
+            <p className="text-base text-vidurai-muted">
+              Built for developers first. Simple, local-first, and open source.
             </p>
           </div>
 
-          {/* Pricing Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8 max-w-6xl mx-auto mb-16">
-            {/* Community Plan */}
-            <div className="bg-bg-soft border-2 border-vidurai-purple rounded-xl p-8 hover:shadow-lg hover:shadow-vidurai-purple/20 transition-all">
+          {/* Tier cards — flex-col h-full + mt-auto locks CTAs to exact bottom line */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-20">
+            {/* Community */}
+            <div className="rounded-xl p-7 bg-[#111521] border border-[#7C6BFF]/50 flex flex-col h-full">
               <div className="mb-6">
-                <h3 className="text-2xl font-bold text-white mb-2">Community</h3>
-                <p className="text-slate-400">For individual developers</p>
+                <h2 className="text-xl font-semibold text-vidurai-text mb-1">Community</h2>
+                <p className="text-sm text-vidurai-muted">For individual developers</p>
               </div>
-
-              <div className="mb-8">
-                <div className="text-5xl font-bold text-vidurai-purple mb-2">Free</div>
-                <p className="text-slate-400">Forever</p>
+              <div className="mb-7">
+                <div className="text-4xl font-semibold text-[#A78BFA] tabular-nums">Free</div>
+                <p className="text-xs text-slate-400 mt-1">MIT Open Source · Forever</p>
               </div>
-
-              <ul className="space-y-4 mb-8 text-slate-300">
-                <li className="flex items-start">
-                  <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>Local SQLite WAL store (schema v15) + FTS5</span>
-                </li>
-                <li className="flex items-start">
-                  <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>31-tool permissioned stdio MCP gateway</span>
-                </li>
-                <li className="flex items-start">
-                  <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>Structured ADRs &amp; <code className="text-slate-200">vidurai resume</code></span>
-                </li>
-                <li className="flex items-start">
-                  <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>Vismriti 3.0 reversible hygiene &amp; safe backups</span>
-                </li>
-                <li className="flex items-start">
-                  <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>Optional local AI runtime (<code className="text-slate-200">LOCAL_ONLY</code>)</span>
-                </li>
+              <ul className="space-y-3 text-sm text-slate-300">
+                <li className="flex items-start gap-2.5">{check}<span>Local SQLite WAL store (schema v15) + FTS5</span></li>
+                <li className="flex items-start gap-2.5">{check}<span>31-tool permissioned stdio MCP gateway</span></li>
+                <li className="flex items-start gap-2.5">{check}<span>Structured ADRs &amp; <code className="text-slate-200">vidurai resume</code></span></li>
+                <li className="flex items-start gap-2.5">{check}<span>Vismriti 3.0 reversible hygiene &amp; safe backups</span></li>
+                <li className="flex items-start gap-2.5">{check}<span>Optional local AI runtime (<code className="text-slate-200">LOCAL_ONLY</code>)</span></li>
               </ul>
-
-              <Button href="https://github.com/chandantochandan/vidurai/releases" external variant="primary" className="w-full text-center">
-                Download Now
-              </Button>
+              <div className="mt-auto pt-8">
+                <Button href="https://github.com/chandantochandan/vidurai" external variant="primary" className="w-full">
+                  Get Started on GitHub
+                </Button>
+              </div>
             </div>
 
-            {/* Pro Plan */}
-            <div className="bg-bg-soft border border-slate-700 rounded-xl p-8 opacity-75">
+            {/* Pro */}
+            <div className="rounded-xl p-7 bg-[#111521] border border-white/[0.08] flex flex-col h-full">
               <div className="mb-6">
-                <h3 className="text-2xl font-bold text-white mb-2">Pro</h3>
-                <p className="text-slate-400">For power users</p>
+                <h2 className="text-xl font-semibold text-vidurai-text mb-1">Pro</h2>
+                <p className="text-sm text-vidurai-muted">For power users &amp; small teams</p>
               </div>
-
-              <div className="mb-8">
-                <div className="text-5xl font-bold text-slate-500 mb-2">Coming soon</div>
+              <div className="mb-7">
+                <div className="text-4xl font-semibold text-slate-400">Soon</div>
+                <p className="text-xs text-slate-500 mt-1">Planned post-beta</p>
               </div>
-
-              <ul className="space-y-4 mb-8 text-slate-400">
-                <li className="flex items-start">
-                  <span className="text-slate-600 mr-3 mt-1">✓</span>
-                  <span>Multi-project intelligence</span>
-                </li>
-                <li className="flex items-start">
-                  <span className="text-slate-600 mr-3 mt-1">✓</span>
-                  <span>Rich timelines of what changed</span>
-                </li>
-                <li className="flex items-start">
-                  <span className="text-slate-600 mr-3 mt-1">✓</span>
-                  <span>Team context presets</span>
-                </li>
-                <li className="flex items-start">
-                  <span className="text-slate-600 mr-3 mt-1">✓</span>
-                  <span>Priority updates</span>
-                </li>
+              <ul className="space-y-3 text-sm text-slate-400">
+                <li className="flex items-start gap-2.5">{mutedCheck}<span>Multi-project governance presets</span></li>
+                <li className="flex items-start gap-2.5">{mutedCheck}<span>Rich decision timelines &amp; drift views</span></li>
+                <li className="flex items-start gap-2.5">{mutedCheck}<span>Team context export bundles</span></li>
+                <li className="flex items-start gap-2.5">{mutedCheck}<span>Priority release updates</span></li>
               </ul>
-
-              <button
-                disabled
-                className="w-full px-6 py-3 bg-slate-700 text-slate-400 rounded-lg font-semibold cursor-not-allowed"
-              >
-                Coming Soon
-              </button>
+              <div className="mt-auto pt-8">
+                <button
+                  disabled
+                  className="w-full inline-flex items-center justify-center px-5 py-2.5 rounded-lg text-sm font-medium bg-white/[0.04] border border-white/[0.08] text-slate-500 cursor-not-allowed"
+                >
+                  Coming Soon
+                </button>
+              </div>
             </div>
 
-            {/* Enterprise Plan */}
-            <div className="bg-bg-soft border border-slate-700 rounded-xl p-8">
+            {/* Enterprise */}
+            <div className="rounded-xl p-7 bg-[#111521] border border-white/[0.08] flex flex-col h-full">
               <div className="mb-6">
-                <h3 className="text-2xl font-bold text-white mb-2">Enterprise</h3>
-                <p className="text-slate-400">For teams and companies</p>
+                <h2 className="text-xl font-semibold text-vidurai-text mb-1">Enterprise</h2>
+                <p className="text-sm text-vidurai-muted">For regulated organizations</p>
               </div>
-
-              <div className="mb-8">
-                <div className="text-5xl font-bold text-white mb-2">Custom</div>
+              <div className="mb-7">
+                <div className="text-4xl font-semibold text-vidurai-text">Custom</div>
+                <p className="text-xs text-slate-400 mt-1">Self-hosted / on-prem</p>
               </div>
-
-              <ul className="space-y-4 mb-8 text-slate-300">
-                <li className="flex items-start">
-                  <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>On-prem deployment</span>
-                </li>
-                <li className="flex items-start">
-                  <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>Custom integrations</span>
-                </li>
-                <li className="flex items-start">
-                  <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>Security reviews</span>
-                </li>
-                <li className="flex items-start">
-                  <span className="text-vidurai-purple mr-3 mt-1">✓</span>
-                  <span>Dedicated support</span>
-                </li>
+              <ul className="space-y-3 text-sm text-slate-300">
+                <li className="flex items-start gap-2.5">{check}<span>Tenant Intelligence Contracts (AI-00)</span></li>
+                <li className="flex items-start gap-2.5">{check}<span>State-bound Class A–D approvals</span></li>
+                <li className="flex items-start gap-2.5">{check}<span>Custom BusinessAppAdapter integrations</span></li>
+                <li className="flex items-start gap-2.5">{check}<span>Security reviews &amp; dedicated support</span></li>
               </ul>
-
-              <a
-                href="mailto:contact@vidurai.ai"
-                className="block w-full px-6 py-3 bg-transparent border-2 border-vidurai-purple text-vidurai-purple rounded-lg font-semibold text-center hover:bg-vidurai-purple hover:text-white transition-all"
-              >
-                Contact Us
-              </a>
+              <div className="mt-auto pt-8">
+                <Button href="mailto:contact@vidurai.ai" external variant="secondary" className="w-full">
+                  Contact Us
+                </Button>
+              </div>
             </div>
           </div>
 
           {/* FAQ */}
-          <div className="max-w-3xl mx-auto mt-24">
-            <h2 className="text-3xl sm:text-4xl font-bold mb-12 text-center">
+          <div className="max-w-4xl mx-auto">
+            <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight text-vidurai-text text-center mb-8">
               Frequently Asked Questions
             </h2>
-
-            <div className="space-y-8">
-              <div className="bg-bg-soft border border-slate-800 rounded-xl p-6 sm:p-8">
-                <h3 className="text-xl sm:text-2xl font-bold text-white mb-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="v-card rounded-xl p-6">
+                <h3 className="text-base font-semibold text-vidurai-text mb-2">
                   Is Vidurai open source?
                 </h3>
-                <p className="text-slate-400 leading-relaxed">
-                  Yes! Vidurai is fully open source and available on GitHub. You can inspect the code,
-                  contribute features, or fork it for your own use. We believe transparency is essential
-                  for developer tools.
+                <p className="text-sm text-vidurai-muted leading-relaxed">
+                  Yes. Vidurai is MIT-licensed and available on GitHub so you can audit every security
+                  invariant, sanitizer rule, and SQLite migration directly.
                 </p>
               </div>
 
-              <div className="bg-bg-soft border border-slate-800 rounded-xl p-6 sm:p-8">
-                <h3 className="text-xl sm:text-2xl font-bold text-white mb-4">
+              <div className="v-card rounded-xl p-6">
+                <h3 className="text-base font-semibold text-vidurai-text mb-2">
                   Does my data leave my machine?
                 </h3>
-                <p className="text-slate-400 leading-relaxed">
-                  No. All memories, decisions, indexes, and cold archives stay on your machine under{' '}
-                  <code className="text-slate-200">~/.vidurai</code>. Outbound optional AI calls enforce strict{' '}
-                  <code className="text-slate-200">LOCAL_ONLY</code> loopback validation with zero silent cloud fallback,
-                  and <code className="text-slate-200">PIISanitizer</code> redacts secrets across ingress, egress, and outbound prompts.
+                <p className="text-sm text-vidurai-muted leading-relaxed">
+                  No. Memories, decisions, indexes, and cold archives stay under <code className="text-slate-200">~/.vidurai</code>.
+                  Optional AI calls enforce strict <code className="text-slate-200">LOCAL_ONLY</code> loopback validation
+                  with zero silent cloud fallback.
                 </p>
               </div>
 
-              <div className="bg-bg-soft border border-slate-800 rounded-xl p-6 sm:p-8">
-                <h3 className="text-xl sm:text-2xl font-bold text-white mb-4">
+              <div className="v-card rounded-xl p-6">
+                <h3 className="text-base font-semibold text-vidurai-text mb-2">
                   Can I use Vidurai at work?
                 </h3>
-                <p className="text-slate-400 leading-relaxed">
-                  Absolutely. Since Vidurai is local-first and doesn't send data anywhere, it's safe to use
-                  in corporate environments. Many developers use it to improve their productivity with AI tools
-                  while keeping proprietary code secure. For enterprise deployments with additional compliance
-                  requirements, contact us about our Enterprise plan.
+                <p className="text-sm text-vidurai-muted leading-relaxed">
+                  Yes. Because it runs locally with unified secret redaction and scoped MCP credentials,
+                  it fits teams with strict proprietary-code policies.
                 </p>
               </div>
 
-              <div className="bg-bg-soft border border-slate-800 rounded-xl p-6 sm:p-8">
-                <h3 className="text-xl sm:text-2xl font-bold text-white mb-4">
+              <div className="v-card rounded-xl p-6">
+                <h3 className="text-base font-semibold text-vidurai-text mb-2">
                   Which AI tools does Vidurai work with?
                 </h3>
-                <p className="text-slate-400 leading-relaxed">
-                  Vidurai connects to MCP-compatible clients (such as Claude Desktop, Codex, and Cursor)
-                  via the 31-tool stdio gateway (<code className="text-slate-200">vidurai mcp-gateway</code>),
-                  and integrates with any OpenAI-compatible local server (<code className="text-slate-200">127.0.0.1:1234/v1</code>).
-                  The browser extension and proxy are currently frozen/experimental prototypes.
+                <p className="text-sm text-vidurai-muted leading-relaxed">
+                  Connect MCP-compatible tools (Claude Desktop, Codex, Cursor) via <code className="text-slate-200">vidurai mcp-gateway</code>,
+                  or pipe JSON from <code className="text-slate-200">vidurai resume --json</code>. Browser extension and proxy are frozen prototypes.
                 </p>
               </div>
             </div>
           </div>
-        </Section>
+        </div>
       </main>
 
       <Footer />
