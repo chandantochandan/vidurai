@@ -5,7 +5,15 @@ import Button from '@/components/Button'
 
 export const metadata: Metadata = {
   title: 'Pricing — Vidurai',
-  description: 'Vidurai pricing plans. Free and open source for individual developers.',
+  description: 'Vidurai v3.0.0-beta.1 pricing plans. Free and MIT open source for individual developers; enterprise Tenant Intelligence Contracts available.',
+  alternates: {
+    canonical: '/pricing/',
+  },
+  openGraph: {
+    title: 'Pricing — Vidurai',
+    description: 'Free and MIT open source for individual developers; local-first context intelligence & governance.',
+    url: 'https://vidurai.ai/pricing/',
+  },
 }
 
 const check = (

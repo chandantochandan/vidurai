@@ -3,6 +3,9 @@ import './globals.css'
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://vidurai.ai'),
+  alternates: {
+    canonical: '/',
+  },
   title: 'Vidurai — Local-First Context Intelligence & Governance Platform',
   description: 'Vidurai v3.0.0-beta.1 gives Claude, Codex, Cursor, and local LLMs persistent, decision-aware, evidence-backed project context—stored locally on SQLite WAL schema v15 with zero mandatory cloud or LLM.',
   keywords: ['Vidurai', 'local-first AI memory', 'context intelligence', 'MCP gateway', 'developer tools', 'ADR decisions', 'strategic forgetting', 'Vismriti'],

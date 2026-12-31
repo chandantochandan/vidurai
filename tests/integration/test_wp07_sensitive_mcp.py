@@ -67,13 +67,15 @@ async def test_mcp_capsule_sensitive_flow():
         assert data["status"] == "preview_ready"
         capsule_id = data["capsule_id"]
 
+        vidurai_cmd = [sys.executable, "-m", "vidurai.cli"]
+
         # 3. Use the CLI commands (like VS Code does) to approve
         # First check list-pending
-        res_list = subprocess.run([".venv/bin/vidurai", "capsule", "list-pending"], check=True, capture_output=True, text=True, env={**os.environ, "VIDURAI_HOME": tmpdir})
+        res_list = subprocess.run([*vidurai_cmd, "capsule", "list-pending"], check=True, capture_output=True, text=True, env={**os.environ, "VIDURAI_HOME": tmpdir})
         assert capsule_id in res_list.stdout
 
         # Approve via CLI
-        res_approve = subprocess.run([".venv/bin/vidurai", "capsule", "approve", capsule_id, "client1"], check=True, capture_output=True, text=True, env={**os.environ, "VIDURAI_HOME": tmpdir})
+        res_approve = subprocess.run([*vidurai_cmd, "capsule", "approve", capsule_id, "client1"], check=True, capture_output=True, text=True, env={**os.environ, "VIDURAI_HOME": tmpdir})
         assert "Approved." in res_approve.stdout
 
         # 4. client2 tries to consume -> should fail (not their capsule)
@@ -106,7 +108,7 @@ async def test_mcp_capsule_sensitive_flow():
         res5 = await gateway.call_tool(None, req_preview.params)
         capsule_id2 = json.loads(res5.content[0].text)["capsule_id"]
         
-        res_reject = subprocess.run([".venv/bin/vidurai", "capsule", "reject", capsule_id2, "client1"], check=True, capture_output=True, text=True, env={**os.environ, "VIDURAI_HOME": tmpdir})
+        res_reject = subprocess.run([*vidurai_cmd, "capsule", "reject", capsule_id2, "client1"], check=True, capture_output=True, text=True, env={**os.environ, "VIDURAI_HOME": tmpdir})
         assert "Rejected." in res_reject.stdout
         
         req_consume_rejected = types.CallToolRequest(

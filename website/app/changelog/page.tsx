@@ -5,7 +5,15 @@ import ChangelogItem from '@/components/ChangelogItem'
 
 export const metadata: Metadata = {
   title: 'Changelog — Vidurai',
-  description: 'Release history for Vidurai, including v3.0.0-beta.1.',
+  description: 'Release history for Vidurai, including v3.0.0-beta.1 (ContextCompiler, Vismriti 3.0, 31-tool MCP gateway, and local AI runtime).',
+  alternates: {
+    canonical: '/changelog/',
+  },
+  openGraph: {
+    title: 'Changelog — Vidurai',
+    description: 'Verified release milestones for Vidurai v3.0.0-beta.1.',
+    url: 'https://vidurai.ai/changelog/',
+  },
 }
 
 export default function Changelog() {
